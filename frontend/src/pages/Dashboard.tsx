@@ -5,7 +5,7 @@ import { useSidebarStore } from '@/store/sidebarStore';
 import api from '@/lib/api';
 import Button from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
-import { Sparkles, Send, Eye, Code, Monitor, Download, Paperclip, Wand2, Mic, RotateCw, Smartphone, FileText, Image, X, MessageSquare } from 'lucide-react';
+import { Sparkles, Send, Eye, Code, Monitor, Download, Paperclip, Wand2, Mic, RotateCw, Smartphone, FileText, Image, X, MessageSquare, Layers3 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import WebsitePreview, { type PreviewSectionTarget } from '@/components/WebsitePreview';
 import { GeneratingLoader } from '@/components/GeneratingLoader';
@@ -810,6 +810,17 @@ const Dashboard = () => {
     voice.speak("Got it, applying your changes.");
 
     try {
+      if (generatedWebsite.backendFiles?.length) {
+        const res = await api.post<GeneratedWebsite & { message?: string; editMode?: 'frontend' | 'fullstack' }>(
+          `/fullstack/${websiteId}/edit`,
+          { editPrompt, displayEditPrompt: finalPrompt, attachments: imageAttachments, targetSection },
+          { timeout: EDIT_SYNC_FALLBACK_TIMEOUT_MS }
+        );
+        applySaved({ ...res.data, id: res.data.id || websiteId });
+        voice.speak(res.data.editMode === 'fullstack' ? "Full-stack changes applied successfully." : "Changes applied successfully.");
+        return;
+      }
+
       const streamRes = await fetch(`${STREAM_API_BASE}/website/${websiteId}/edit-stream`, {
         method: 'POST',
         headers: {
@@ -1253,50 +1264,57 @@ const Dashboard = () => {
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex shrink-0 items-center rounded-xl border border-border/70 bg-background/50 p-0.5 shadow-sm">
-                        <button
-                          type="button"
-                          onClick={() => setFramework('next')}
-                          disabled={editLoading || loading}
-                          aria-pressed={framework === 'next'}
-                          className={cn(
-                            'rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed',
-                            framework === 'next'
-                              ? 'border border-accent/40 bg-accent text-accent-foreground shadow-md shadow-accent/20'
-                              : 'border border-transparent text-muted-foreground hover:bg-secondary hover:text-foreground'
-                          )}
-                        >
-                          Next.js
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setFramework('react')}
-                          disabled={editLoading || loading}
-                          aria-pressed={framework === 'react'}
-                          className={cn(
-                            'rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed',
-                            framework === 'react'
-                              ? 'border border-accent/40 bg-accent text-accent-foreground shadow-md shadow-accent/20'
-                              : 'border border-transparent text-muted-foreground hover:bg-secondary hover:text-foreground'
-                          )}
-                        >
-                          React
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setFramework('html')}
-                          disabled={editLoading || loading}
-                          aria-pressed={framework === 'html'}
-                          className={cn(
-                            'rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed',
-                            framework === 'html'
-                              ? 'border border-accent/40 bg-accent text-accent-foreground shadow-md shadow-accent/20'
-                              : 'border border-transparent text-muted-foreground hover:bg-secondary hover:text-foreground'
-                          )}
-                        >
-                          HTML
-                        </button>
-                      </div>
+                      {generatedWebsite.backendFiles?.length ? (
+                        <div className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-600 shadow-sm dark:text-emerald-300">
+                          <Layers3 className="h-3.5 w-3.5" />
+                          Full stack
+                        </div>
+                      ) : (
+                        <div className="flex shrink-0 items-center rounded-xl border border-border/70 bg-background/50 p-0.5 shadow-sm">
+                          <button
+                            type="button"
+                            onClick={() => setFramework('next')}
+                            disabled={editLoading || loading}
+                            aria-pressed={framework === 'next'}
+                            className={cn(
+                              'rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed',
+                              framework === 'next'
+                                ? 'border border-accent/40 bg-accent text-accent-foreground shadow-md shadow-accent/20'
+                                : 'border border-transparent text-muted-foreground hover:bg-secondary hover:text-foreground'
+                            )}
+                          >
+                            Next.js
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setFramework('react')}
+                            disabled={editLoading || loading}
+                            aria-pressed={framework === 'react'}
+                            className={cn(
+                              'rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed',
+                              framework === 'react'
+                                ? 'border border-accent/40 bg-accent text-accent-foreground shadow-md shadow-accent/20'
+                                : 'border border-transparent text-muted-foreground hover:bg-secondary hover:text-foreground'
+                            )}
+                          >
+                            React
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setFramework('html')}
+                            disabled={editLoading || loading}
+                            aria-pressed={framework === 'html'}
+                            className={cn(
+                              'rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed',
+                              framework === 'html'
+                                ? 'border border-accent/40 bg-accent text-accent-foreground shadow-md shadow-accent/20'
+                                : 'border border-transparent text-muted-foreground hover:bg-secondary hover:text-foreground'
+                            )}
+                          >
+                            HTML
+                          </button>
+                        </div>
+                      )}
 
                       <button
                         type="button"

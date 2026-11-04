@@ -4,6 +4,11 @@ import { FullStackPlan } from './fullstack.types';
 import { GENERATED_AUTH_SOURCE, GENERATED_SERVER_SOURCE } from './generated-auth.template';
 import { addAuthenticationContract } from './generated-auth.contract';
 
+export interface FullStackEditIntent {
+  mode: 'frontend' | 'fullstack';
+  reason: string;
+}
+
 @Injectable()
 export class OpenAIBackendService {
   private readonly logger = new Logger(OpenAIBackendService.name);
@@ -36,6 +41,69 @@ export class OpenAIBackendService {
       }
     }
     return this.generateDirect(prompt, projectName);
+  }
+
+  async edit(
+    currentBlueprint: FullStackPlan['blueprint'],
+    currentBackendFiles: FullStackPlan['backendFiles'],
+    editPrompt: string,
+    projectName: string,
+  ): Promise<FullStackPlan> {
+    const generatorUrl = process.env.RENDER === 'true'
+      ? ''
+      : process.env.BACKEND_GENERATOR_URL?.trim().replace(/\/+$/, '');
+    if (generatorUrl) {
+      const endpoint = `${generatorUrl}/fullstack/backend-plan-edit`;
+      this.logger.log(`Requesting remote backend plan edit from ${endpoint} for "${projectName}"`);
+      try {
+        const response = await axios.post(
+          endpoint,
+          { currentBlueprint, currentBackendFiles, editPrompt, websiteName: projectName },
+          { timeout: Number(process.env.OPENAI_TIMEOUT_MS) || 180_000 },
+        );
+        this.validate(response.data, true);
+        this.logger.log(`Remote backend plan edit received for "${projectName}"`);
+        return response.data;
+      } catch (error: any) {
+        const message = error?.response?.data?.message || error?.message || 'Render backend edit failed';
+        this.logger.error(
+          `Remote backend edit failed for "${projectName}" via ${endpoint}: ${message}`,
+          this.describeAxiosError(error),
+        );
+        throw new BadGatewayException(`Remote backend edit failed: ${message}`);
+      }
+    }
+    return this.editDirect(currentBlueprint, currentBackendFiles, editPrompt, projectName);
+  }
+
+  async classifyEditImpact(
+    currentBlueprint: FullStackPlan['blueprint'],
+    editPrompt: string,
+    projectName: string,
+  ): Promise<FullStackEditIntent> {
+    const generatorUrl = process.env.RENDER === 'true'
+      ? ''
+      : process.env.BACKEND_GENERATOR_URL?.trim().replace(/\/+$/, '');
+    if (generatorUrl) {
+      const endpoint = `${generatorUrl}/fullstack/edit-intent`;
+      this.logger.log(`Requesting remote full-stack edit intent from ${endpoint} for "${projectName}"`);
+      try {
+        const response = await axios.post(
+          endpoint,
+          { currentBlueprint, editPrompt, websiteName: projectName },
+          { timeout: Number(process.env.OPENAI_TIMEOUT_MS) || 180_000 },
+        );
+        return this.normalizeEditIntent(response.data);
+      } catch (error: any) {
+        const message = error?.response?.data?.message || error?.message || 'Render edit-intent failed';
+        this.logger.error(
+          `Remote edit-intent failed for "${projectName}" via ${endpoint}: ${message}`,
+          this.describeAxiosError(error),
+        );
+        throw new BadGatewayException(`Remote edit-intent failed: ${message}`);
+      }
+    }
+    return this.classifyEditImpactDirect(currentBlueprint, editPrompt, projectName);
   }
 
   async generateDirect(prompt: string, projectName: string): Promise<FullStackPlan> {
@@ -87,6 +155,144 @@ export class OpenAIBackendService {
     addAuthenticationContract(plan);
     this.logger.log(`OpenAI backend plan validated for "${projectName}" with ${plan.backendFiles.length} files`);
     return plan;
+  }
+
+  async editDirect(
+    currentBlueprint: FullStackPlan['blueprint'],
+    currentBackendFiles: FullStackPlan['backendFiles'],
+    editPrompt: string,
+    projectName: string,
+  ): Promise<FullStackPlan> {
+    const apiKey = process.env.OPENAI_API_KEY?.trim();
+    if (!apiKey) throw new ServiceUnavailableException('OPENAI_API_KEY is not configured');
+
+    const editableFiles = (currentBackendFiles || [])
+      .filter((file) => !['server.js', 'auth.js'].includes(file.path))
+      .map((file) => ({ path: file.path, content: file.content }));
+    const model = process.env.OPENAI_BACKEND_MODEL?.trim() || 'gpt-4.1-mini';
+    const baseUrl = (process.env.OPENAI_BASE_URL || 'https://api.openai.com').replace(/\/+$/, '');
+    let response: any;
+    try {
+      this.logger.log(`Editing backend plan with OpenAI model "${model}" for "${projectName}"`);
+      response = await axios.post(
+        `${baseUrl}/v1/responses`,
+        {
+          model,
+          instructions: this.editSystemPrompt(),
+          input: [
+            `Project name: ${projectName}`,
+            '',
+            'Current blueprint JSON:',
+            JSON.stringify(currentBlueprint || {}, null, 2),
+            '',
+            'Current editable backend files JSON:',
+            JSON.stringify(editableFiles, null, 2),
+            '',
+            'User edit request:',
+            editPrompt,
+          ].join('\n'),
+          max_output_tokens: 16_000,
+          text: {
+            format: {
+              type: 'json_schema',
+              name: 'webgenius_fullstack_plan_edit',
+              strict: true,
+              schema: this.responseSchema(),
+            },
+          },
+        },
+        {
+          timeout: Number(process.env.OPENAI_TIMEOUT_MS) || 180_000,
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${apiKey}`,
+          },
+        },
+      );
+    } catch (error: any) {
+      const providerMessage = error?.response?.data?.error?.message || error?.message || 'OpenAI request failed';
+      this.logger.error(
+        `OpenAI backend edit request failed for "${projectName}": ${providerMessage}`,
+        this.describeAxiosError(error),
+      );
+      throw new BadGatewayException(`OpenAI backend edit failed: ${providerMessage}`);
+    }
+
+    const text = this.outputText(response.data);
+    const plan = this.parseJson(text);
+    this.validate(plan);
+    plan.backendFiles.push({ path: 'server.js', content: GENERATED_SERVER_SOURCE }, { path: 'auth.js', content: GENERATED_AUTH_SOURCE });
+    addAuthenticationContract(plan);
+    this.logger.log(`OpenAI backend edit validated for "${projectName}" with ${plan.backendFiles.length} files`);
+    return plan;
+  }
+
+  async classifyEditImpactDirect(
+    currentBlueprint: FullStackPlan['blueprint'],
+    editPrompt: string,
+    projectName: string,
+  ): Promise<FullStackEditIntent> {
+    const apiKey = process.env.OPENAI_API_KEY?.trim();
+    if (!apiKey) throw new ServiceUnavailableException('OPENAI_API_KEY is not configured');
+
+    const model = process.env.OPENAI_BACKEND_MODEL?.trim() || 'gpt-4.1-mini';
+    const baseUrl = (process.env.OPENAI_BASE_URL || 'https://api.openai.com').replace(/\/+$/, '');
+    let response: any;
+    try {
+      response = await axios.post(
+        `${baseUrl}/v1/responses`,
+        {
+          model,
+          instructions: this.editIntentSystemPrompt(),
+          input: [
+            `Project name: ${projectName}`,
+            '',
+            'Current API blueprint JSON:',
+            JSON.stringify(currentBlueprint || {}, null, 2),
+            '',
+            'User edit request typed in the edit box:',
+            editPrompt,
+          ].join('\n'),
+          max_output_tokens: 800,
+          text: {
+            format: {
+              type: 'json_schema',
+              name: 'webgenius_fullstack_edit_intent',
+              strict: true,
+              schema: this.editIntentSchema(),
+            },
+          },
+        },
+        {
+          timeout: Number(process.env.OPENAI_TIMEOUT_MS) || 180_000,
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${apiKey}`,
+          },
+        },
+      );
+    } catch (error: any) {
+      const providerMessage = error?.response?.data?.error?.message || error?.message || 'OpenAI request failed';
+      this.logger.error(
+        `OpenAI edit-intent request failed for "${projectName}": ${providerMessage}`,
+        this.describeAxiosError(error),
+      );
+      throw new BadGatewayException(`OpenAI edit-intent failed: ${providerMessage}`);
+    }
+
+    return this.normalizeEditIntent(this.parseJson(this.outputText(response.data)));
+  }
+
+  private normalizeEditIntent(value: any): FullStackEditIntent {
+    const mode = value?.mode === 'fullstack' ? 'fullstack' : 'frontend';
+    return {
+      mode,
+      reason: typeof value?.reason === 'string' && value.reason.trim()
+        ? value.reason.trim().slice(0, 500)
+        : mode === 'fullstack'
+          ? 'The edit changes persisted application behavior.'
+          : 'The edit only changes frontend presentation.',
+    };
   }
 
   private describeAxiosError(error: any): string {
@@ -305,6 +511,18 @@ export class OpenAIBackendService {
     };
   }
 
+  private editIntentSchema(): Record<string, any> {
+    return {
+      type: 'object',
+      additionalProperties: false,
+      required: ['mode', 'reason'],
+      properties: {
+        mode: { type: 'string', enum: ['frontend', 'fullstack'] },
+        reason: { type: 'string' },
+      },
+    };
+  }
+
   private systemPrompt(): string {
     return `You are the central application architect and backend generator for a small full-stack MVP.
 Create the shared API blueprint and a complete plain Node.js backend matching it exactly.
@@ -327,5 +545,41 @@ Backend rules:
 - Validate required request fields and return useful JSON errors and HTTP status codes.
 - Never read arbitrary paths, execute commands, access platform secrets, or make external network calls.
 - Keep the backend small, complete, and directly runnable with npm install && npm start.`;
+  }
+
+  private editSystemPrompt(): string {
+    return `${this.systemPrompt()}
+
+Backend edit rules:
+- You are editing an existing generated backend plan. Return the complete updated blueprint and complete updated editable backend files.
+- Preserve every existing API, data model, field, route, and behavior unless the user explicitly asks to change or remove it.
+- Update the blueprint and routes.js together so they exactly match.
+- If a field/entity/status/category/date/owner relationship is added or changed, update all affected CRUD endpoints: create validation, update validation, list/read response shape, dashboard summaries, filters, and data defaults.
+- Keep existing records compatible: new fields must be optional or receive safe defaults when old data lacks them.
+- Preserve data.json structure where possible. Do not intentionally erase existing collections or seed data.
+- Do not return server.js or auth.js. WebGenius supplies those trusted files.`;
+  }
+
+  private editIntentSystemPrompt(): string {
+    return `Classify a user's edit request for an existing generated full-stack app.
+Return mode "fullstack" when the edit requires any backend/API/data-contract change, even if the user does not mention backend.
+Return mode "frontend" only when the edit is purely visual, layout, copy, styling, responsive behavior, animation, or rearranging already available data.
+
+Use "fullstack" for:
+- adding/removing/renaming fields, columns, properties, statuses, categories, due dates, priorities, assignees, totals, tags, or relationships
+- adding new entities/modules/pages that need saved data
+- changing create/edit/delete/list behavior for records
+- adding filters/search/sorting that require API or stored fields
+- changing auth, roles, ownership, permissions, or validation
+- any request where CRUD APIs, data.json, routes.js, or the blueprint must change
+
+Examples:
+- "for my todo app add priority field" -> fullstack
+- "add due date to todos and show it in edit form" -> fullstack
+- "make the add button green" -> frontend
+- "move the todo list to the left side" -> frontend
+- "add invoice status and make it editable" -> fullstack
+
+Return JSON only.`;
   }
 }

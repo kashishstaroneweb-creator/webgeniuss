@@ -1,4 +1,4 @@
-import { Body, Controller, Logger, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, HttpException, HttpStatus, Logger, Param, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { GenerateFullStackDto } from './dto/generate-fullstack.dto';
@@ -6,6 +6,8 @@ import { FullStackCoordinatorService } from './fullstack-coordinator.service';
 import { OpenAIBackendService } from './openai-backend.service';
 import { BackendRuntimeService } from './backend-runtime.service';
 import { ObjectId } from 'mongodb';
+import { EditWebsiteDto } from '../website/dto/edit-website.dto';
+import { FullStackBlueprint, GeneratedProjectFile } from '../entities/website.entity';
 
 @Controller('fullstack')
 export class FullStackController {
@@ -47,6 +49,56 @@ export class FullStackController {
         error?.stack,
       );
       throw error;
+    }
+  }
+
+  @Post('backend-plan-edit')
+  async backendPlanEdit(@Body() dto: {
+    currentBlueprint?: FullStackBlueprint;
+    currentBackendFiles?: GeneratedProjectFile[];
+    editPrompt?: string;
+    websiteName?: string;
+  }) {
+    const websiteName = dto.websiteName?.trim() || `Backend edit ${Date.now()}`;
+    this.logger.log(`Remote backend-plan-edit requested for "${websiteName}"`);
+    return this.openAIBackend.editDirect(
+      dto.currentBlueprint || { projectName: websiteName, summary: '', features: [], dataModels: [], api: [] },
+      dto.currentBackendFiles || [],
+      dto.editPrompt || '',
+      websiteName,
+    );
+  }
+
+  @Post('edit-intent')
+  async editIntent(@Body() dto: {
+    currentBlueprint?: FullStackBlueprint;
+    editPrompt?: string;
+    websiteName?: string;
+  }) {
+    const websiteName = dto.websiteName?.trim() || `Edit intent ${Date.now()}`;
+    this.logger.log(`Remote edit-intent requested for "${websiteName}"`);
+    return this.openAIBackend.classifyEditImpactDirect(
+      dto.currentBlueprint || { projectName: websiteName, summary: '', features: [], dataModels: [], api: [] },
+      dto.editPrompt || '',
+      websiteName,
+    );
+  }
+
+  @Post(':id/edit')
+  @UseGuards(JwtAuthGuard)
+  async edit(@CurrentUser() user: any, @Param('id') id: string, @Body() dto: EditWebsiteDto) {
+    const userId = user.id || user._id?.toString();
+    try {
+      return await this.coordinator.edit(userId, id, dto);
+    } catch (error: any) {
+      const status = error?.status || HttpStatus.INTERNAL_SERVER_ERROR;
+      const message = error?.message || 'Unknown error during full-stack edit';
+      this.logger.error(`Full-stack edit failed for ${id}: ${message}`, error?.stack);
+      throw new HttpException(
+        { message, statusCode: status, error: 'Full-stack edit failed' },
+        status,
+        { cause: error },
+      );
     }
   }
 

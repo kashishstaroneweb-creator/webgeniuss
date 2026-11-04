@@ -37,7 +37,7 @@ export class BackendRuntimeController {
     let runtime = this.runtimes.getRuntime(id);
     if (!runtime) {
       try {
-        await this.runtimes.start(id, 'render-runtime');
+        await this.runtimes.startPublicPreview(id);
         runtime = this.runtimes.getRuntime(id);
       } catch (error: any) {
         return res.status(HttpStatus.SERVICE_UNAVAILABLE).json({

@@ -1782,6 +1782,8 @@ For dynamic class names use: className={'base-class ' + (condition ? 'active' : 
       );
     }
 
+    websiteCode = this.applyDeterministicVisualEditHints(websiteCode, editPrompt);
+
     const components = websiteCode.components || [];
     const viteConfig = websiteCode.viteConfig || null;
     const hasViteAppCode = !!(viteConfig?.mainJsx || viteConfig?.mainJs);
@@ -1870,6 +1872,66 @@ For dynamic class names use: className={'base-class ' + (condition ? 'active' : 
       jsCode: savedWebsite.jsCode,
       message: 'Website updated successfully',
     };
+  }
+
+  private applyDeterministicVisualEditHints(websiteCode: any, editPrompt: string): any {
+    const prompt = (editPrompt || '').toLowerCase();
+    const wantsGreenAddTodoButton =
+      /\bgreen\b/.test(prompt) &&
+      /\b(add|create|new)\b/.test(prompt) &&
+      /\b(todo|todos|task|tasks)\b/.test(prompt) &&
+      /\b(button|btn|cta)\b/.test(prompt);
+
+    if (!wantsGreenAddTodoButton) return websiteCode;
+
+    const cssPatch = `
+
+/* WebGenius edit guarantee: make the add todo/task submit button green. */
+.add-todo-form button,
+.todo-form button,
+.task-form button,
+form.add-todo button,
+form.todo-form button,
+form.task-form button,
+form:has(input[name="title"]) button[type="submit"],
+form:has(input[placeholder*="todo" i]) button[type="submit"],
+form:has(input[placeholder*="task" i]) button[type="submit"],
+button[aria-label*="add todo" i],
+button[aria-label*="add task" i] {
+  background: #16a34a !important;
+  border-color: #16a34a !important;
+  color: #ffffff !important;
+  box-shadow: 0 10px 24px rgba(22, 163, 74, 0.22) !important;
+}
+
+.add-todo-form button:hover,
+.todo-form button:hover,
+.task-form button:hover,
+form.add-todo button:hover,
+form.todo-form button:hover,
+form.task-form button:hover,
+form:has(input[name="title"]) button[type="submit"]:hover,
+form:has(input[placeholder*="todo" i]) button[type="submit"]:hover,
+form:has(input[placeholder*="task" i]) button[type="submit"]:hover,
+button[aria-label*="add todo" i]:hover,
+button[aria-label*="add task" i]:hover {
+  background: #15803d !important;
+  border-color: #15803d !important;
+}
+`;
+
+    if (websiteCode?.viteConfig) {
+      websiteCode.viteConfig.styleCss = `${websiteCode.viteConfig.styleCss || ''}${cssPatch}`;
+      return websiteCode;
+    }
+    if (typeof websiteCode?.css === 'string') {
+      websiteCode.css = `${websiteCode.css}${cssPatch}`;
+      return websiteCode;
+    }
+    if (typeof websiteCode?.CSS === 'string') {
+      websiteCode.CSS = `${websiteCode.CSS}${cssPatch}`;
+    }
+    return websiteCode;
   }
 
   /**

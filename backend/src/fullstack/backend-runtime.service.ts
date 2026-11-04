@@ -69,6 +69,19 @@ export class BackendRuntimeService implements OnModuleInit, OnModuleDestroy {
     return operation;
   }
 
+  async startPublicPreview(websiteId: string): Promise<Website> {
+    if (!ObjectId.isValid(websiteId)) throw new NotFoundException('Project not found');
+    const website = await this.websites.findOne({ where: { _id: new ObjectId(websiteId) } as any });
+    if (!website?.backendFiles?.length) throw new NotFoundException('Project not found');
+    const existing = this.starting.get(websiteId);
+    if (existing) return existing;
+    const operation = this.startInternal(websiteId, website.userId, website).finally(() =>
+      this.starting.delete(websiteId),
+    );
+    this.starting.set(websiteId, operation);
+    return operation;
+  }
+
   private async startInternal(websiteId: string, userId: string, persistedWebsite?: Website): Promise<Website> {
     const website = persistedWebsite || (await this.findOwned(websiteId, userId));
     const active = this.running.get(websiteId);

@@ -249,6 +249,7 @@ describe('Production app generator', () => {
       planner,
       builder,
       new FrontendBuilderService(),
+      validator,
       repo,
     );
 
@@ -271,5 +272,291 @@ describe('Production app generator', () => {
     expect(runtime.start).toHaveBeenCalledWith('507f1f77bcf86cd799439011', 'user-1');
     expect(repo.save.mock.calls[0][0].backendFiles).toEqual(dynamicPlan.backendFiles);
     expect(repo.save.mock.calls[0][0].fullStackBlueprint).toEqual(dynamicPlan.blueprint);
+  });
+
+  it('delegates full-stack visual edits to the existing website edit flow', async () => {
+    const websiteId = '507f1f77bcf86cd799439011';
+    const existing: any = {
+      id: { toString: () => websiteId },
+      userId: 'user-1',
+      websiteName: 'Inventory Desk',
+      framework: 'react',
+      fullStackBlueprint: dynamicPlan.blueprint,
+      backendFiles: dynamicPlan.backendFiles,
+    };
+    const repo: any = {
+      findOne: jest.fn(async () => existing),
+      save: jest.fn(async (value) => value),
+    };
+    const websiteService: any = {
+      editWebsite: jest.fn(async () => ({ ...existing, id: websiteId, websiteName: 'Inventory Desk' })),
+      rebuildReactPreview: jest.fn(),
+    };
+    const runtime: any = { stop: jest.fn(), start: jest.fn() };
+    const openAI: any = {
+      generate: jest.fn(),
+      generateDirect: jest.fn(),
+      edit: jest.fn(),
+      classifyEditImpact: jest.fn(async () => ({ mode: 'frontend', reason: 'visual-only change' })),
+    };
+    const coordinator = new FullStackCoordinatorService(
+      openAI,
+      new BlueprintPromptService(),
+      new ProjectMergerService(validator),
+      websiteService,
+      runtime,
+      planner,
+      builder,
+      new FrontendBuilderService(),
+      validator,
+      repo,
+    );
+
+    const result = await coordinator.edit('user-1', websiteId, { editPrompt: 'make the primary button blue' } as any);
+
+    expect(result.editMode).toBe('frontend');
+    expect(openAI.classifyEditImpact).toHaveBeenCalledWith(
+      existing.fullStackBlueprint,
+      'make the primary button blue',
+      'Inventory Desk',
+    );
+    expect(websiteService.editWebsite).toHaveBeenCalledWith(
+      websiteId,
+      'user-1',
+      'make the primary button blue',
+      'react',
+      undefined,
+      undefined,
+    );
+    expect(openAI.edit).not.toHaveBeenCalled();
+    expect(runtime.start).not.toHaveBeenCalled();
+  });
+
+  it('updates backend-impacting full-stack edits while preserving existing data.json', async () => {
+    const websiteId = '507f1f77bcf86cd799439011';
+    const currentFiles = [
+      { path: 'routes.js', content: 'module.exports = function(app) {};' },
+      { path: 'package.json', content: JSON.stringify({ dependencies: { express: '4.21.2' } }) },
+      { path: 'data.json', content: '{"products":[{"id":"p1","name":"Desk"}]}' },
+      { path: 'server.js', content: '' },
+      { path: 'auth.js', content: '' },
+    ];
+    const existing: any = {
+      id: { toString: () => websiteId },
+      userId: 'user-1',
+      websiteName: 'Inventory Desk',
+      framework: 'react',
+      prompt: 'Build inventory',
+      fullStackBlueprint: dynamicPlan.blueprint,
+      backendFiles: currentFiles,
+    };
+    const editedPlan: any = {
+      blueprint: {
+        ...dynamicPlan.blueprint,
+        dataModels: [{ name: 'Product', fields: [{ name: 'name', type: 'string', required: true }, { name: 'status', type: 'string', required: false }] }],
+        api: dynamicPlan.blueprint.api,
+      },
+      backendFiles: [
+        { path: 'routes.js', content: 'module.exports = function(app) {};' },
+        { path: 'package.json', content: JSON.stringify({ dependencies: { express: '4.21.2', cors: '2.8.5', dotenv: '16.6.1' } }) },
+        { path: 'data.json', content: '{"products":[]}' },
+        { path: 'server.js', content: '' },
+        { path: 'auth.js', content: '' },
+      ],
+    };
+    const repo: any = {
+      findOne: jest.fn(async () => existing),
+      save: jest.fn(async (value) => ({ ...value, id: existing.id })),
+    };
+    const websiteService: any = {
+      editWebsite: jest.fn(async () => ({ ...existing, id: websiteId })),
+      rebuildReactPreview: jest.fn(async () => ({ ...existing, id: existing.id })),
+    };
+    const runtime: any = {
+      stop: jest.fn(async () => ({ ...existing, backendStatus: 'stopped' })),
+      start: jest.fn(async () => ({ ...existing, backendStatus: 'running' })),
+    };
+    const coordinator = new FullStackCoordinatorService(
+      {
+        generate: jest.fn(),
+        generateDirect: jest.fn(),
+        edit: jest.fn(async () => editedPlan),
+        classifyEditImpact: jest.fn(async () => ({ mode: 'fullstack', reason: 'adds a persisted Product field' })),
+      } as any,
+      new BlueprintPromptService(),
+      new ProjectMergerService(validator),
+      websiteService,
+      runtime,
+      planner,
+      builder,
+      new FrontendBuilderService(),
+      validator,
+      repo,
+    );
+
+    const result = await coordinator.edit('user-1', websiteId, { editPrompt: 'add a status field to products and save it' } as any);
+
+    expect(result.editMode).toBe('fullstack');
+    expect(websiteService.editWebsite.mock.calls[0][2]).toContain('UPDATED backend contract');
+    expect(repo.save).toHaveBeenCalled();
+    const saved = repo.save.mock.calls[0][0];
+    expect(saved.backendFiles.find((file: any) => file.path === 'data.json')?.content).toBe(currentFiles[2].content);
+    expect(saved.fullStackBlueprint.dataModels[0].fields.map((field: any) => field.name)).toContain('status');
+    expect(websiteService.rebuildReactPreview).toHaveBeenCalledWith(websiteId, 'user-1');
+    expect(runtime.stop).toHaveBeenCalledWith(websiteId, 'user-1');
+    expect(runtime.start).toHaveBeenCalledWith(websiteId, 'user-1');
+  });
+
+  it('forces the frontend prompt to add controls for new backend request fields like priority', async () => {
+    const websiteId = '507f1f77bcf86cd799439011';
+    const existing: any = {
+      id: { toString: () => websiteId },
+      userId: 'user-1',
+      websiteName: 'todo',
+      framework: 'react',
+      prompt: 'Create a todo app',
+      fullStackBlueprint: {
+        projectName: 'todo',
+        summary: 'Todo app',
+        features: ['Todos'],
+        dataModels: [{ name: 'Todo', fields: [{ name: 'title', type: 'string', required: true }] }],
+        api: [
+          { method: 'GET', path: '/api/todos', description: 'List todos', requestBody: [], responseShape: 'Todo[]' },
+          { method: 'POST', path: '/api/todos', description: 'Create todo', requestBody: [{ name: 'title', type: 'string', required: true }], responseShape: 'Todo' },
+          { method: 'PATCH', path: '/api/todos/:id', description: 'Update todo', requestBody: [{ name: 'title', type: 'string', required: false }], responseShape: 'Todo' },
+        ],
+      },
+      backendFiles: [
+        { path: 'routes.js', content: 'module.exports = function(app) {};' },
+        { path: 'package.json', content: JSON.stringify({ dependencies: { express: '4.21.2' } }) },
+        { path: 'data.json', content: '{"todos":[]}' },
+      ],
+    };
+    const editedPlan: any = {
+      blueprint: {
+        ...existing.fullStackBlueprint,
+        dataModels: [{ name: 'Todo', fields: [{ name: 'title', type: 'string', required: true }, { name: 'priority', type: 'string', required: true }] }],
+        api: [
+          existing.fullStackBlueprint.api[0],
+          {
+            method: 'POST',
+            path: '/api/todos',
+            description: 'Create todo',
+            requestBody: [
+              { name: 'title', type: 'string', required: true },
+              { name: 'priority', type: 'string', required: true },
+            ],
+            responseShape: 'Todo',
+          },
+          {
+            method: 'PATCH',
+            path: '/api/todos/:id',
+            description: 'Update todo',
+            requestBody: [
+              { name: 'title', type: 'string', required: false },
+              { name: 'priority', type: 'string', required: false },
+            ],
+            responseShape: 'Todo',
+          },
+        ],
+      },
+      backendFiles: existing.backendFiles,
+    };
+    const repo: any = {
+      findOne: jest.fn(async () => existing),
+      save: jest.fn(async (value) => ({ ...value, id: existing.id })),
+    };
+    const websiteService: any = {
+      editWebsite: jest.fn(async () => ({ ...existing, id: websiteId })),
+      rebuildReactPreview: jest.fn(async () => ({ ...existing, id: existing.id })),
+    };
+    const runtime: any = {
+      stop: jest.fn(async () => ({ ...existing, backendStatus: 'stopped' })),
+      start: jest.fn(async () => ({ ...existing, backendStatus: 'running' })),
+    };
+    const coordinator = new FullStackCoordinatorService(
+      {
+        generate: jest.fn(),
+        generateDirect: jest.fn(),
+        edit: jest.fn(async () => editedPlan),
+        classifyEditImpact: jest.fn(async () => ({ mode: 'fullstack', reason: 'adds priority field' })),
+      } as any,
+      new BlueprintPromptService(),
+      new ProjectMergerService(validator),
+      websiteService,
+      runtime,
+      planner,
+      builder,
+      new FrontendBuilderService(),
+      validator,
+      repo,
+    );
+
+    await coordinator.edit('user-1', websiteId, { editPrompt: 'add priority field low medium high to todos' } as any);
+
+    const frontendPrompt = websiteService.editWebsite.mock.calls[0][2];
+    expect(frontendPrompt).toContain('priority on POST /api/todos: required string');
+    expect(frontendPrompt).toContain('Render a select control with options: low, medium, high');
+    expect(frontendPrompt).toContain('Every field in POST/PATCH requestBody must have a visible create/edit form control');
+    expect(frontendPrompt).toContain('Include every visible form field in the POST/PATCH JSON body');
+    expect(frontendPrompt).toContain('Render new fields in todo/task/item cards');
+  });
+
+  it('overrides a frontend LLM intent when the edit adds a persisted todo field', async () => {
+    const websiteId = '507f1f77bcf86cd799439011';
+    const existing: any = {
+      id: { toString: () => websiteId },
+      userId: 'user-1',
+      websiteName: 'todo',
+      framework: 'react',
+      prompt: 'Create a todo app with title and completed status',
+      fullStackBlueprint: dynamicPlan.blueprint,
+      backendFiles: dynamicPlan.backendFiles,
+    };
+    const editedPlan: any = {
+      blueprint: {
+        ...dynamicPlan.blueprint,
+        dataModels: [{ name: 'Todo', fields: [{ name: 'title', type: 'string', required: true }, { name: 'dueDate', type: 'string', required: false }] }],
+      },
+      backendFiles: dynamicPlan.backendFiles,
+    };
+    const repo: any = {
+      findOne: jest.fn(async () => existing),
+      save: jest.fn(async (value) => ({ ...value, id: existing.id })),
+    };
+    const websiteService: any = {
+      editWebsite: jest.fn(async () => ({ ...existing, id: websiteId })),
+      rebuildReactPreview: jest.fn(async () => ({ ...existing, id: existing.id })),
+    };
+    const runtime: any = {
+      stop: jest.fn(async () => ({ ...existing, backendStatus: 'stopped' })),
+      start: jest.fn(async () => ({ ...existing, backendStatus: 'running' })),
+    };
+    const openAI: any = {
+      generate: jest.fn(),
+      generateDirect: jest.fn(),
+      edit: jest.fn(async () => editedPlan),
+      classifyEditImpact: jest.fn(async () => ({ mode: 'frontend', reason: 'mistaken visual classification' })),
+    };
+    const coordinator = new FullStackCoordinatorService(
+      openAI,
+      new BlueprintPromptService(),
+      new ProjectMergerService(validator),
+      websiteService,
+      runtime,
+      planner,
+      builder,
+      new FrontendBuilderService(),
+      validator,
+      repo,
+    );
+
+    const result = await coordinator.edit('user-1', websiteId, { editPrompt: 'add due date to todos' } as any);
+
+    expect(result.editMode).toBe('fullstack');
+    expect(result.editIntentReason).toContain('Safety override');
+    expect(openAI.edit).toHaveBeenCalled();
+    expect(websiteService.editWebsite.mock.calls[0][2]).toContain('UPDATED backend contract');
+    expect(runtime.start).toHaveBeenCalledWith(websiteId, 'user-1');
   });
 });

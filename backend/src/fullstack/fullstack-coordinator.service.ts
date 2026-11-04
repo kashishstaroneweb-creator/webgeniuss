@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ObjectId } from 'mongodb';
@@ -13,6 +13,8 @@ import { AppPlannerService } from './app-planner.service';
 import { BackendBuilderService } from './backend-builder.service';
 import { FrontendBuilderService } from './frontend-builder.service';
 import { FullStackPlan } from './fullstack.types';
+import { EditWebsiteDto } from '../website/dto/edit-website.dto';
+import { GenerationValidatorService } from './generation-validator.service';
 
 @Injectable()
 export class FullStackCoordinatorService {
@@ -27,6 +29,7 @@ export class FullStackCoordinatorService {
     private readonly appPlanner: AppPlannerService,
     private readonly backendBuilder: BackendBuilderService,
     private readonly frontendBuilder: FrontendBuilderService,
+    private readonly validator: GenerationValidatorService,
     @InjectRepository(Website) private readonly websiteRepository: Repository<Website>,
   ) {}
 
@@ -118,6 +121,69 @@ export class FullStackCoordinatorService {
     }
   }
 
+  async edit(userId: string, websiteId: string, dto: EditWebsiteDto): Promise<any> {
+    const website = await this.findOwnedFullStackWebsite(userId, websiteId);
+    const editPrompt = (dto.editPrompt || '').trim();
+    if (!editPrompt && !dto.attachments?.length) {
+      throw new BadRequestException('Edit prompt or attachment is required');
+    }
+
+    const intent = await this.determineEditIntent(website, editPrompt, dto);
+    if (intent.mode !== 'fullstack') {
+      this.logger.log(`Delegating full-stack frontend-only edit for "${website.websiteName}" (${websiteId})`);
+      const edited = await this.websiteService.editWebsite(
+        websiteId,
+        userId,
+        editPrompt,
+        'react',
+        dto.attachments,
+        dto.displayEditPrompt,
+      );
+      return { ...edited, editMode: 'frontend', editIntentReason: intent.reason };
+    }
+
+    this.logger.log(`Starting backend-impacting full-stack edit for "${website.websiteName}" (${websiteId}): ${intent.reason}`);
+    const updatedPlan = await this.openAIBackend.edit(
+      website.fullStackBlueprint || { projectName: website.websiteName, summary: website.prompt || '', features: [], dataModels: [], api: [] },
+      website.backendFiles || [],
+      editPrompt,
+      website.websiteName,
+    );
+    this.validator.validateApi(updatedPlan.blueprint);
+    updatedPlan.backendFiles = this.withPreservedDataJson(website.backendFiles || [], updatedPlan.backendFiles);
+    this.validator.validateBackendFiles(updatedPlan.backendFiles);
+
+    const frontendPrompt = this.buildFullStackFrontendEditPrompt(
+      website.fullStackBlueprint,
+      updatedPlan.blueprint,
+      website.prompt || editPrompt,
+      editPrompt,
+    );
+
+    await this.websiteService.editWebsite(
+      websiteId,
+      userId,
+      frontendPrompt,
+      'react',
+      dto.attachments,
+      dto.displayEditPrompt || editPrompt,
+    );
+
+    const fresh = await this.findOwnedFullStackWebsite(userId, websiteId);
+    fresh.fullStackBlueprint = updatedPlan.blueprint;
+    fresh.backendFiles = updatedPlan.backendFiles;
+    fresh.backendStatus = 'generated';
+    fresh.backendLogs = `Backend updated by full-stack edit at ${new Date().toISOString()}.`;
+    fresh.backendPreviewUrl = `/fullstack/runtime/${websiteId}`;
+    fresh.prompt = `${fresh.prompt || website.prompt || ''}\n[Full-stack edit] ${editPrompt}`;
+    let saved = await this.websiteRepository.save(fresh);
+
+    await this.websiteService.rebuildReactPreview(websiteId, userId);
+    await this.backendRuntime.stop(websiteId, userId);
+    saved = await this.backendRuntime.start(websiteId, userId);
+    return { ...saved, editMode: 'fullstack', editIntentReason: intent.reason };
+  }
+
   private async createBackendPlan(prompt: string, websiteName: string, mode: FullStackGenerationMode): Promise<FullStackPlan> {
     if (mode === 'production-crm') {
       const blueprint = this.appPlanner.createProductionCrmBlueprint(prompt, websiteName);
@@ -134,5 +200,175 @@ export class FullStackCoordinatorService {
     }
     // OpenAI owns the shared contract and small Node backend. v0 receives only the derived UI task.
     return this.openAIBackend.generate(prompt, websiteName);
+  }
+
+  private buildFullStackFrontendEditPrompt(
+    previousBlueprint: Website['fullStackBlueprint'],
+    updatedBlueprint: Website['fullStackBlueprint'],
+    originalPrompt: string,
+    editPrompt: string,
+  ): string {
+    const addedFields = this.describeAddedRequestFields(previousBlueprint, updatedBlueprint);
+    const fieldInstructions = addedFields.length
+      ? [
+          'New/changed frontend fields that MUST be implemented:',
+          ...addedFields.map((field) => {
+            const control = this.controlInstructionForField(field.name, field.type, editPrompt, updatedBlueprint);
+            return `- ${field.name} on ${field.method} ${field.path}: ${field.required ? 'required' : 'optional'} ${field.type}. ${control}`;
+          }),
+          '',
+        ]
+      : [
+          'No specific new request fields were detected by diff, but still update the UI for every requestBody field in the updated API contract.',
+          '',
+        ];
+
+    return [
+      'Update the current React/Vite frontend for this full-stack application to match the UPDATED backend contract below.',
+      'This is a full-stack edit: do not leave the UI on the old contract.',
+      'Preserve the existing visual polish and layout unless the requested change requires updating it.',
+      'Use real API calls only, with API_BASE exactly as globalThis.__WEBGENIUS_API_BASE__ || \'\'.',
+      '',
+      'User full-stack edit request:',
+      editPrompt,
+      '',
+      ...fieldInstructions,
+      'Required UI/API synchronization rules:',
+      '- Every field in POST/PATCH requestBody must have a visible create/edit form control unless it is an internal id/user/auth field.',
+      '- Required requestBody fields must be validated in the frontend before submit.',
+      '- Include every visible form field in the POST/PATCH JSON body using the exact backend field names.',
+      '- Render new fields in todo/task/item cards, tables, or detail rows so users can see saved values.',
+      '- After create/update/delete, refresh or update local state so the visible UI matches the backend.',
+      '- If the backend validates allowed values, use a select/radio control with exactly those values.',
+      '',
+      this.blueprintPrompt.createFrontendPrompt(originalPrompt, updatedBlueprint!),
+    ].join('\n');
+  }
+
+  private describeAddedRequestFields(
+    previousBlueprint: Website['fullStackBlueprint'],
+    updatedBlueprint: Website['fullStackBlueprint'],
+  ): Array<{ method: string; path: string; name: string; type: string; required: boolean }> {
+    const previousKeys = new Set(
+      (previousBlueprint?.api || []).flatMap((endpoint) =>
+        (endpoint.requestBody || []).map((field) => `${endpoint.method} ${endpoint.path} ${field.name}`.toLowerCase()),
+      ),
+    );
+    return (updatedBlueprint?.api || [])
+      .flatMap((endpoint) =>
+        (endpoint.requestBody || []).map((field) => ({
+          method: endpoint.method,
+          path: endpoint.path,
+          name: field.name,
+          type: field.type,
+          required: !!field.required,
+          key: `${endpoint.method} ${endpoint.path} ${field.name}`.toLowerCase(),
+        })),
+      )
+      .filter((field) => !previousKeys.has(field.key))
+      .map(({ key: _key, ...field }) => field);
+  }
+
+  private controlInstructionForField(
+    fieldName: string,
+    fieldType: string,
+    editPrompt: string,
+    updatedBlueprint: Website['fullStackBlueprint'],
+  ): string {
+    const lower = fieldName.toLowerCase();
+    const options = this.optionsForField(fieldName, editPrompt, updatedBlueprint);
+    if (options.length) return `Render a select control with options: ${options.join(', ')}.`;
+    if (fieldType === 'boolean') return 'Render a checkbox/toggle control.';
+    if (fieldType === 'number') return 'Render a numeric input control.';
+    if (/date|deadline/.test(lower)) return 'Render a date input control.';
+    return 'Render a text input or textarea control as appropriate.';
+  }
+
+  private optionsForField(
+    fieldName: string,
+    editPrompt: string,
+    updatedBlueprint: Website['fullStackBlueprint'],
+  ): string[] {
+    const lower = fieldName.toLowerCase();
+    const entityOptionField = (updatedBlueprint?.entities || [])
+      .flatMap((entity) => entity.fields || [])
+      .find((field) => field.name.toLowerCase() === lower && field.options?.length);
+    if (entityOptionField?.options?.length) return entityOptionField.options;
+    if (lower === 'priority' || /\bpriority\b.*\blow\b.*\bmedium\b.*\bhigh\b/i.test(editPrompt)) {
+      return ['low', 'medium', 'high'];
+    }
+    return [];
+  }
+
+  private async findOwnedFullStackWebsite(userId: string, websiteId: string): Promise<Website> {
+    if (!ObjectId.isValid(websiteId)) throw new NotFoundException('Website not found or access denied');
+    const website = await this.websiteRepository.findOne({
+      where: { _id: new ObjectId(websiteId) } as any,
+    });
+    if (!website || website.userId !== userId) throw new NotFoundException('Website not found or access denied');
+    if (!website.backendFiles?.length) throw new BadRequestException('This project is not a full-stack application');
+    return website;
+  }
+
+  private async determineEditIntent(
+    website: Website,
+    editPrompt: string,
+    dto: EditWebsiteDto,
+  ): Promise<{ mode: 'frontend' | 'fullstack'; reason: string }> {
+    try {
+      const llmIntent = await this.openAIBackend.classifyEditImpact(
+        website.fullStackBlueprint || { projectName: website.websiteName, summary: website.prompt || '', features: [], dataModels: [], api: [] },
+        editPrompt || dto.displayEditPrompt || '',
+        website.websiteName,
+      );
+      const fallbackFullStack = this.fallbackRequiresBackendEdit(editPrompt, dto);
+      if (llmIntent.mode !== 'fullstack' && fallbackFullStack) {
+        return {
+          mode: 'fullstack',
+          reason: `Safety override: ${llmIntent.reason}`,
+        };
+      }
+      return llmIntent;
+    } catch (error: any) {
+      const fallbackFullStack = this.fallbackRequiresBackendEdit(editPrompt, dto);
+      this.logger.warn(
+        `Full-stack edit intent classifier failed for "${website.websiteName}"; using fallback=${fallbackFullStack ? 'fullstack' : 'frontend'}: ${error?.message || String(error)}`,
+      );
+      return {
+        mode: fallbackFullStack ? 'fullstack' : 'frontend',
+        reason: fallbackFullStack
+          ? 'Fallback classifier detected a likely API/data-model edit.'
+          : 'Fallback classifier detected a frontend-only edit.',
+      };
+    }
+  }
+
+  private fallbackRequiresBackendEdit(editPrompt: string, dto: EditWebsiteDto): boolean {
+    const text = `${editPrompt || ''} ${dto.displayEditPrompt || ''}`.toLowerCase();
+    if (!text.trim()) return false;
+    const backendSignals = [
+      /\b(api|endpoint|route|backend|server|express|database|datastore|data\.json|persist|persistence|save to|stored?)\b/,
+      /\b(schema|model|entity|collection|field|property|column|table|record|relationship|relation)\b/,
+      /\b(crud|create|update|delete|patch|post|get|put)\b.*\b(data|record|item|task|user|product|invoice|order|customer|contact|deal)\b/,
+      /\b(auth|login|signup|session|permission|role|owner|user-owned)\b/,
+      /\b(add|remove|rename|change)\b.*\b(field|entity|model|endpoint|api|route|collection|database|record type)\b/,
+      /\b(add|include|create|make|track|store|save|support|need|want|show|edit)\b.*\b(due date|deadline|priority|status|category|tag|tags|label|labels|assignee|assigned to|description|notes?|estimate|amount|price|quantity|total|phone|address)\b/,
+      /\b(due date|deadline|priority|status|category|tag|tags|label|labels|assignee|description|notes?)\b.*\b(todo|todos|task|tasks|item|items|record|records)\b/,
+      /\b(todo|todos|task|tasks|item|items|record|records)\b.*\b(due date|deadline|priority|status|category|tag|tags|label|labels|assignee|description|notes?)\b/,
+    ];
+    return backendSignals.some((pattern) => pattern.test(text));
+  }
+
+  private withPreservedDataJson(currentFiles: Website['backendFiles'], nextFiles: Website['backendFiles']): NonNullable<Website['backendFiles']> {
+    const currentData = (currentFiles || []).find((file) => file.path === 'data.json');
+    const next = [...(nextFiles || [])];
+    if (!currentData) return next;
+    const index = next.findIndex((file) => file.path === 'data.json');
+    if (index >= 0) {
+      next[index] = { ...next[index], content: currentData.content };
+    } else {
+      next.push({ path: 'data.json', content: currentData.content });
+    }
+    return next;
   }
 }
