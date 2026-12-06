@@ -1,0 +1,167 @@
+Build a polished, responsive, single-page website for an imaginary creative studio named Orbit & Oak. Use the technology stack selected in the website generator. This brief is deliberately detailed because several stakeholders have provided notes. Consolidate overlapping notes into a coherent design and implement the website rather than displaying the brief. The website must remain one landing page with anchor navigation, not a large multi-page application. Do not implement a backend, payments, authentication, a database, an admin panel, or third-party credentials. All interactions should work locally in the browser.
+
+The audience is founders of small businesses who need branding and a professional website. Our studio voice is warm, direct, practical, and quietly confident. Avoid exaggerated promises, vague AI marketing language, fake awards, fabricated certifications, or claims of guaranteed revenue. The finished website should feel carefully art-directed rather than like a default dashboard or a generic SaaS template. Maintain consistent spacing and typography throughout. There are detailed additions and corrections near the end of this brief; read those before choosing the final contact details, prices, and footer wording.
+
+Use exactly these main sections in this order: header, hero, client wordmark strip, services, selected work, process, pricing, testimonials, frequently asked questions, contact, and footer. These are sections on one page, not separate routes. The header and footer are structural elements; do not add a second navigation system inside the hero. Use an off-white background, dark forest green text, muted orange accents, and a pale sage surface color. Keep the result readable and welcoming on small screens. Use meaningful content rather than Lorem ipsum. Small illustrations can use CSS, SVG shapes, or reliable remote photography with a graceful fallback. Keep images supplementary; a failed remote image must not make a section unusable.
+
+
+Stakeholder note 1: Brand identity
+The brand name is Orbit & Oak. Use a simple circular mark next to the wordmark. The ampersand is part of the name. A small circular orbit can echo the first word, while a simple leaf shape can suggest the second word. Keep the mark understated and legible. Do not copy an existing studio logo or use a large decorative emblem that competes with the content.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 2: Color system
+Use #F6F4EC for the main background, #153D32 for primary text and dark panels, #DCE7D5 for soft surfaces, and #E58B56 for small accents. Orange is an accent, not the main page background. Buttons must maintain readable contrast. Use restrained borders and avoid a rainbow palette. A dark green contact section can create a confident ending without turning the whole website into dark mode.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 3: Typography and spacing
+Use a refined serif heading style paired with a clean sans-serif body style, with system fallbacks. Headings should feel editorial, but paragraphs should remain highly readable. Keep body text at least 16 pixels on ordinary desktop and mobile layouts. Use a restrained type scale, comfortable line height, and a readable line length. Avoid long all-caps paragraphs and overly tight letter spacing.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 4: Desktop layout
+Use a centered content area with a maximum width of approximately 1200 pixels. Apply generous vertical spacing between major sections. Let the hero use an asymmetric two-column composition, with text on the left and an abstract studio composition on the right. Other sections can alternate between balanced columns and simple grids. Do not give every section the same identical card layout.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 5: Header navigation
+The header contains the wordmark, links to Services, Work, Process, Pricing, FAQ, and Contact, and one emphasized Book a discovery call action. All navigation links should scroll to the corresponding section. Use a sticky header with a subtle border or backdrop treatment. Make sure anchored headings remain visible below the sticky header. Do not add login or sign-up links.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 6: Mobile navigation
+At narrow widths, replace the desktop navigation with a clearly labeled menu button. Tapping the button opens the navigation and tapping it again closes it. Selecting a destination closes the menu. Escape should dismiss the menu. Keep touch targets generous and avoid horizontal scrolling. The wordmark should remain visible while the menu is closed. The menu button needs an accessible name and expanded state.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 7: Hero content
+Use the exact hero headline Small studio. Remarkable digital experiences. The supporting paragraph should explain that Orbit & Oak helps ambitious small businesses turn a clear story into a memorable brand and useful website. Include two actions: View our work and Book a discovery call. Add a small line reading Independent studio. Thoughtful partnerships. The decorative composition should not contain fake charts or dashboard metrics.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 8: Hero artwork
+Create an abstract arrangement of soft geometric shapes, a small botanical silhouette, and a mock business card that says Orbit & Oak. Use the same colors as the rest of the page. Keep the composition visually quiet enough that the headline is still the main focus. If animation is used, it should be subtle and stop for reduced-motion users. Keep shapes inside their container on mobile.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 9: Client wordmarks
+Below the hero, show a small label reading A few good collaborations and a row of five fictional client wordmarks: Moss Market, Fieldnote, Haven House, North Pier, and Sunday Supply. Use text treatments or simple original symbols instead of external brand logos. On mobile the row may wrap cleanly. Do not describe these fictional businesses as famous global brands.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 10: Services content
+Create three service descriptions: Brand Foundations, Websites That Work, and Ongoing Care. Brand Foundations covers positioning, visual identity, and a practical brand guide. Websites That Work covers responsive design, clear content structure, and front-end implementation. Ongoing Care covers small updates, content assistance, and design support. Each description needs a short title, one useful paragraph, and three concise deliverables.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 11: Services presentation
+Present the services with strong typography, simple original icons, and subtle separators. Avoid giving every deliverable a separate colored badge. On desktop the services can be arranged in three columns; on mobile use a single column. The services are informational and do not need modal dialogs. One quiet link below them can scroll to pricing with the label Explore the packages.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 12: Selected work projects
+Show exactly three fictional portfolio projects: Moss Market, a neighborhood grocery brand and website; Fieldnote, a stationery shop with a clean product storytelling site; and Haven House, a boutique guesthouse identity and booking information site. Use appropriate category labels and short descriptions. Do not fabricate numerical business results or claim these projects connect to real customers.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 13: Selected work interactions
+Include filter controls labeled All, Branding, and Web. All shows all three projects. Moss Market and Haven House should match Branding. Fieldnote and Haven House should match Web. A project can belong to more than one category. Update the visible projects immediately when a filter changes and indicate the selected filter clearly. Filtering should not navigate away or require a page reload.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 14: Portfolio visuals
+Each portfolio item should have a distinctive image or locally generated visual composition and a visible title. Give Moss Market a fresh grocery-inspired palette, Fieldnote a paper-and-ink composition, and Haven House an architectural or interior-inspired image. Use consistent aspect ratios. If remote photos fail, show a tasteful color-based fallback and keep the project title readable. Avoid blank cards or broken-image icons dominating the grid.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 15: Process steps
+Explain the studio process in four steps: Discover, Define, Design, and Deliver. Discover is a conversation about the business and audience. Define sets the scope and content priorities. Design explores and refines a clear visual direction. Deliver prepares the final site, handover notes, and a useful walkthrough. Include realistic collaborative language rather than a promise that a complete custom website appears instantly.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 16: Process layout
+Use a numbered timeline or clean sequence for the four process steps. A visitor should understand the order without relying only on color or animation. The timeline should become vertical on mobile. Keep descriptions short enough to scan and leave space between steps. Avoid intricate connectors that overlap text. Do not turn the process into an interactive wizard or require the visitor to complete a form before reading it.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 17: Pricing packages
+Create three packages called Starter, Growth, and Studio Partner. Starter includes one page, responsive styling, and a handover guide. Growth includes a richer single-page experience, portfolio filtering, and content structure support. Studio Partner includes everything in Growth plus an additional design workshop and a post-launch review. These are service examples, not software subscriptions. Do not add a monthly billing toggle or a checkout flow.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 18: Pricing amounts and actions
+For the preliminary pricing layout use Starter at $900, Growth at $1800, and Studio Partner at $3200. Highlight Growth with a small Popular choice badge. Each package should have a button labeled Discuss this package that scrolls to Contact and selects that package in the contact form. A short note should say that final scope and timing are agreed together. There are final price corrections later in this brief.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 19: Testimonials
+Show three short sample testimonials, clearly labeled as illustrative client stories. Use fictional names: Maya Chen, Elias Reed, and Priya Shah. Keep each quote focused on clarity, collaboration, or a more confident brand presence. Use initials or simple abstract avatars rather than random profile photos. Do not present sample quotes as independently verified reviews or attach a fabricated star rating.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 20: FAQ content
+Include six frequently asked questions covering project timelines, content preparation, working remotely, post-launch updates, accessibility, and what happens after an inquiry. Answers should be concise and helpful. Give timelines as an estimate that depends on scope and feedback. Explain that the studio helps organize content but the client approves final copy. Do not promise legal accessibility certification or guaranteed search rankings.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 21: FAQ interactions
+Present the questions as an accordion. Every question must be reachable and operable with a keyboard. Use real buttons and an expanded state. Opening one answer may close the previous answer for a tidy layout. The first question can start open. The answer must remain available without a hover interaction. Keep opening and closing animation short and respect reduced-motion preferences.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 22: Contact form fields
+The contact section should include a brief friendly introduction and a form with Name, Email, Company, Package, and Project details. Name, Email, and Project details are required; Company is optional. Package is a select containing Starter, Growth, Studio Partner, and Not sure yet. Associate visible labels with their controls. Do not rely only on placeholders. Show which fields are required using readable text.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 23: Contact form behavior
+Validate required fields and a reasonable email format in the browser. Show an inline error beside an invalid field. On a valid submission, prevent navigation and show a visible success message explaining that this is a demo and no message has actually been sent. Do not call a real email API or pretend the request reached a studio inbox. Keep entered details when there is a validation error. A successful submission can clear the form after showing confirmation.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+Stakeholder note 24: Accessibility and finish
+Use semantic header, nav, main, section, and footer elements with one main heading. Include a Skip to content link that becomes visible on focus. Add useful alternative text for meaningful images and hide purely decorative shapes from assistive technology. Keep focus indicators visible. Respect reduced-motion settings and avoid scroll hijacking, autoplay video, flashing elements, and essential content that appears only on hover.
+
+Review guidance for this note: implement it as part of the same coherent landing page. It should share the established colors, typography, spacing, and tone. Check it at a narrow phone width as well as a wide desktop width. Do not display these planning notes, review instructions, or stakeholder headings in the finished website. If a later note explicitly corrects an earlier value, use the corrected value. Repeated guidance describes the same component and must not create duplicate sections.
+
+
+FINAL HANDOVER NOTES AND REQUIRED CORRECTIONS
+
+These notes are part of the actual specification. Apply them even if the earlier section descriptions have already been summarized.
+
+1. Correct the final displayed prices to Starter $1200, Growth $2400, and Studio Partner $4200. These values replace the preliminary $900, $1800, and $3200 values. Keep the same package names and features. There is no recurring billing, checkout, payment capture, or pricing calculator.
+2. Use hello@orbitandoak.example as the visible contact email. Make it a mailto link. Use this exact address in both the contact section and footer. Do not invent a phone number, street address, or working social-media profile.
+3. Add a compact announcement bar above the header that reads New project slots open in September. Include a Dismiss announcement button. Dismissing it should hide only the announcement bar, leaving the header and navigation intact. Keeping the choice for the current browser session is sufficient.
+4. The exact footer tagline is Built for curious teams. Place it next to the studio name or immediately beneath it. This particular sentence must be visible as actual website content, not only inside source comments, metadata, or a description of your implementation.
+5. In the FAQ answer about remote work, explicitly mention that the studio works with teams across time zones. Keep this as a plain, useful statement without inventing office locations.
+6. Add a Back to top link in the footer. It should return to the beginning of the page using an ordinary accessible anchor and should not force animated scrolling for reduced-motion users.
+7. Keep exactly the three portfolio projects already specified. Do not add a fourth example in order to fill a grid. If the selected filter leaves two projects, show two projects with a balanced layout.
+8. Growth remains the highlighted pricing package. Clicking its Discuss this package button must preselect Growth in the contact form. Clicking Starter or Studio Partner must similarly select the corresponding package.
+9. The form success message must contain the exact sentence Demo only: your message has not been sent. This is necessary because the page has no backend or email delivery integration.
+10. Render a complete working website in the selected stack. Do not answer with a plan, explanation, requirements document, or screenshot. The long brief should become the website; it should not become a huge wall of instructions displayed to visitors.
+
+Before finishing, check the header menu on a phone, the All/Branding/Web filters, the FAQ accordion, package selection from pricing, field validation, demo submission, announcement dismissal, and Back to top. Confirm the final prices and footer tagline come from these last notes. Keep the implementation focused on this one page rather than adding unrelated features.

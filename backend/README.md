@@ -2,6 +2,34 @@
 
 NestJS backend for WebGenius platform with MongoDB, TypeORM, and v0 API integration for production-ready website generation.
 
+## Long prompt compression
+
+Regular and streaming website generation automatically summarize user prompts larger than 16,000 UTF-8 bytes for all three stacks: Next.js, React/Vite, and static HTML/CSS/JS. Short prompts are passed through unchanged. The original request stays in website/history storage; only the brief is sent to website generation. Images, template source, framework system instructions, and explicit full-stack contract overrides are kept separate from summarization.
+
+The compressor uses the existing `OPENAI_API_KEY` and `OPENAI_BASE_URL` through the [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create). Its model defaults to `OPENAI_BACKEND_MODEL`, then `gpt-4.1-mini`. Long prompts are split on Unicode boundaries, summarized in original order (up to three concurrent calls), and reduced until the result fits the budget. No input tail is silently cut off. Summarization is lossy: the instructions preserve distinct requirements, literal text, links, design constraints, and corrections, but completeness still depends on the model.
+
+Optional environment settings (defaults):
+
+```env
+PROMPT_COMPRESSION_MODEL=gpt-4.1-mini
+PROMPT_COMPRESSION_THRESHOLD_BYTES=16000
+PROMPT_COMPRESSION_TARGET_BYTES=8000
+PROMPT_COMPRESSION_MAX_INPUT_BYTES=512000
+PROMPT_COMPRESSION_TIMEOUT_MS=180000
+```
+
+The trigger and output budget use UTF-8 bytes as a conservative size measure, rather than assuming every language has the same characters per token. The target must be smaller than the trigger. Provider requests have a 60-second timeout within the total compression deadline. Completed summaries that are shorter than their input are retained and refined in another pass when above the final budget. The intermediate 6 KB target is guidance, not a reason to discard a completed summary that already fits the final 8 KB budget. Empty, incomplete, or non-shrinking output gets up to three attempts; output-token exhaustion doubles the output allowance on each retry (4096, 8192, 16384). Partial responses are never forwarded to generation. A compression failure stops before website generation and generation-credit deduction, with a retryable error. OpenAI summarization calls still incur provider charges and add latency. Prompts above the configured maximum return a clear request-size error. Automated tests mock the provider and do not incur API charges.
+
+The summarizer returns a strict structured JSON response with a `brief` string and a schema-enforced character limit. The backend unwraps this field and checks actual UTF-8 bytes, since Unicode text can use multiple bytes per character. Invalid JSON is retried rather than passed to the generator. The configured compression model must support Responses structured outputs with string `maxLength` (the default `gpt-4.1-mini` does).
+
+Backend terminal logs use a shared trace ID for each compression request. Events include `compression.started`, `compression.pass`, `compression.request`, `compression.response`, `compression.refine`, `compression.retry`, `compression.completed`, and `compression.failed`. They report framework/model, pass/part/attempt, response ID and status, incomplete reason, input/output sizes, token usage, and duration. HTTP errors report status, network code, provider error code/type, and request ID when available. Logs exclude prompt text, summary text, credentials, and provider error bodies.
+
+## Generation stream interruptions
+
+If a generation stream disconnects or closes prematurely after a v0 chat ID has been received, the backend polls that existing chat and saves the result through the normal finalization path. It does not submit another generation. Terminal handling is guarded so overlapping error/close/end events do not finalize or deduct credits twice. The browser receives a progress event and 15-second SSE heartbeat comments while recovery/finalization runs, followed by `website-saved` or `website-error`.
+
+If no chat ID was received or polling fails, the usage record is marked failed and the client gets a clear error. No automatic generation retry is attempted because the provider may already have started work. Check History before submitting another request. This recovery applies to website generation streams; it does not change the website's CSS or visual-design instructions.
+
 ## Setup
 
 1. Install dependencies:

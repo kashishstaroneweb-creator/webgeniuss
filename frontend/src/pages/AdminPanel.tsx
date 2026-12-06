@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Activity,
   BarChart3,
@@ -20,6 +20,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import api from '@/lib/api';
+import { toast } from 'sonner';
 import Button from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { cn } from '@/lib/utils';
@@ -72,6 +73,7 @@ interface GenerationUsage {
   id?: string;
   userId: string;
   websiteId?: string;
+  websiteName?: string;
   kind: 'generate' | 'edit';
   promptPreview?: string;
   framework?: string;
@@ -93,6 +95,7 @@ interface CreditLedgerRow {
   balanceBefore: number;
   balanceAfter: number;
   reason?: string;
+  referenceId?: string;
   createdBy?: string;
   createdAt?: string;
 }
@@ -172,14 +175,17 @@ function StatCard({
   value,
   detail,
   icon: Icon,
+  to,
 }: {
   label: string;
   value: string | number;
   detail?: string;
   icon: React.ElementType;
+  to: string;
 }) {
   return (
-    <Card className="rounded-2xl py-5">
+    <Link to={to} aria-label={`View ${label}`} className="block rounded-2xl transition hover:ring-1 hover:ring-emerald-400/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+    <Card className="h-full rounded-2xl py-5">
       <CardContent className="flex items-center justify-between gap-4 px-5">
         <div className="min-w-0">
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
@@ -191,6 +197,7 @@ function StatCard({
         </div>
       </CardContent>
     </Card>
+    </Link>
   );
 }
 
@@ -274,8 +281,22 @@ export default function AdminPanel() {
   const [v0Account, setV0Account] = useState<V0Account | null>(null);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
+  useEffect(() => { setQuery(searchParams.get('q') || ''); }, [searchParams]);
+  const usersById = useMemo(() => new Map(users.map((user) => [user.id, user])), [users]);
+  const renderUser = (userId: string) => {
+    const user = usersById.get(userId);
+    return (
+      <div className="min-w-[180px]">
+        <p className="font-medium text-foreground">{user?.name || 'Deleted or unavailable user'}</p>
+        {user?.email && <p className="text-xs text-muted-foreground">{user.email}</p>}
+      </div>
+    );
+  };
   const [adjustingUser, setAdjustingUser] = useState<string | null>(null);
   const [creditAmount, setCreditAmount] = useState(10);
+  const [creditAction, setCreditAction] = useState<'add' | 'remove'>('add');
+  const [savingUserAction, setSavingUserAction] = useState(false);
+  const [deletingUser, setDeletingUser] = useState<AdminUser | null>(null);
   const [creditReason, setCreditReason] = useState('Manual admin credit adjustment');
   const [templatePrompt, setTemplatePrompt] = useState('');
   const [templateWebsiteName, setTemplateWebsiteName] = useState('');
@@ -350,22 +371,58 @@ export default function AdminPanel() {
 
   const filteredGenerations = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return generations;
-    return generations.filter((item) =>
-      [item.userId, item.websiteId, item.promptPreview, item.framework, item.status, item.v0ChatId].some((value) =>
+    return generations.filter((item) => {
+      if (searchParams.get('status') && item.status !== searchParams.get('status')) return false;
+      if (searchParams.get('kind') && item.kind !== searchParams.get('kind')) return false;
+      if (searchParams.get('framework') && item.framework !== searchParams.get('framework')) return false;
+      if (searchParams.get('date') === 'today' && (!item.startedAt || new Date(item.startedAt).toDateString() !== new Date().toDateString())) return false;
+      const user = usersById.get(item.userId);
+      return [user?.name, user?.email, item.userId, item.websiteId, item.websiteName, item.promptPreview, item.framework, item.status, item.v0ChatId].some((value) =>
         String(value || '').toLowerCase().includes(needle),
-      ),
-    );
-  }, [generations, query]);
+      );
+    });
+  }, [generations, query, usersById, searchParams]);
+
+  const filteredLedger = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return ledger.filter((item) => {
+      const user = usersById.get(item.userId);
+      return [user?.name, user?.email, item.userId, item.referenceId, item.type, item.reason, item.createdBy]
+        .some((value) => String(value || '').toLowerCase().includes(needle));
+    });
+  }, [ledger, query, usersById]);
 
   const handleAdjustCredits = async () => {
     if (!adjustingUser) return;
-    await api.post(`/admin/users/${adjustingUser}/credits`, {
-      amount: creditAmount,
-      reason: creditReason,
-    });
-    setAdjustingUser(null);
-    await loadAdminData();
+    setSavingUserAction(true);
+    try {
+      await api.post(`/admin/users/${adjustingUser}/credits`, {
+        amount: creditAction === 'remove' ? -creditAmount : creditAmount,
+        reason: creditReason.trim(),
+      });
+      setAdjustingUser(null);
+      toast.success('Credits updated');
+      await loadAdminData();
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || 'Unable to update credits');
+    } finally {
+      setSavingUserAction(false);
+    }
+  };
+
+  const handleDeleteUser = async () => {
+    if (!deletingUser) return;
+    setSavingUserAction(true);
+    try {
+      await api.delete(`/admin/users/${deletingUser.id}`);
+      setDeletingUser(null);
+      toast.success('User account deleted');
+      await loadAdminData();
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || 'Unable to delete account');
+    } finally {
+      setSavingUserAction(false);
+    }
   };
 
   const openPublishModal = (website: GeneratedWebsite) => {
@@ -482,6 +539,13 @@ export default function AdminPanel() {
         ) : null}
       </div>
 
+      {activeTab === 'generations' && ['status', 'kind', 'framework', 'date'].some((key) => searchParams.has(key)) ? (
+        <div className="mb-4 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+          <span>Filtered by: {['status', 'kind', 'framework', 'date'].filter((key) => searchParams.has(key)).map((key) => `${key}: ${searchParams.get(key)}`).join(', ')}</span>
+          <Link to="/admin?tab=generations" className="text-emerald-300 hover:underline">Clear filters</Link>
+        </div>
+      ) : null}
+
       {activeTab === 'overview' && dashboard ? (
         <div className="space-y-6">
           <Card className="rounded-2xl">
@@ -528,14 +592,14 @@ export default function AdminPanel() {
           </Card>
 
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard label="Users" value={dashboard.totals.users} detail={`${dashboard.totals.activeUsers} active`} icon={Users} />
-            <StatCard label="Generations" value={dashboard.totals.generations} detail={`${dashboard.totals.successRate}% success rate`} icon={Activity} />
-            <StatCard label="Credits Used" value={dashboard.totals.creditsConsumed} detail={`${dashboard.totals.remainingUserCredits} remaining liability`} icon={Coins} />
-            <StatCard label="Avg Duration" value={formatDuration(dashboard.totals.avgDurationMs)} detail={`${dashboard.totals.imageGenerations} image-reference runs`} icon={Timer} />
-            <StatCard label="Today" value={dashboard.totals.todayGenerations} detail={`${dashboard.totals.inProgressGenerations} running now`} icon={RefreshCw} />
-            <StatCard label="Credits Granted" value={dashboard.totals.creditsGranted} detail={`${dashboard.totals.subscriptionGrants} from plans`} icon={CheckCircle2} />
-            <StatCard label="Net Credits" value={dashboard.totals.netCredits} detail={`${dashboard.totals.adminAdjustments} admin adjustments`} icon={BarChart3} />
-            <StatCard label="Failures" value={dashboard.totals.failedGenerations} detail={`${dashboard.totals.successfulGenerations} successful`} icon={XCircle} />
+            <StatCard to="/admin?tab=users" label="Users" value={dashboard.totals.users} detail={`${dashboard.totals.activeUsers} active`} icon={Users} />
+            <StatCard to="/admin?tab=generations" label="Generations" value={dashboard.totals.generations} detail={`${dashboard.totals.successRate}% success rate`} icon={Activity} />
+            <StatCard to="/admin?tab=ledger" label="Credits Used" value={dashboard.totals.creditsConsumed} detail={`${dashboard.totals.remainingUserCredits} remaining liability`} icon={Coins} />
+            <StatCard to="/admin?tab=generations" label="Avg Duration" value={formatDuration(dashboard.totals.avgDurationMs)} detail={`${dashboard.totals.imageGenerations} image-reference runs`} icon={Timer} />
+            <StatCard to="/admin?tab=generations&date=today" label="Today" value={dashboard.totals.todayGenerations} detail={`${dashboard.totals.inProgressGenerations} running now`} icon={RefreshCw} />
+            <StatCard to="/admin?tab=ledger" label="Credits Granted" value={dashboard.totals.creditsGranted} detail={`${dashboard.totals.subscriptionGrants} from plans`} icon={CheckCircle2} />
+            <StatCard to="/admin?tab=ledger" label="Net Credits" value={dashboard.totals.netCredits} detail={`${dashboard.totals.adminAdjustments} admin adjustments`} icon={BarChart3} />
+            <StatCard to="/admin?tab=generations&status=failed" label="Failures" value={dashboard.totals.failedGenerations} detail={`${dashboard.totals.successfulGenerations} successful`} icon={XCircle} />
           </div>
 
           <div className="grid gap-4 lg:grid-cols-[1fr_0.85fr]">
@@ -595,16 +659,16 @@ export default function AdminPanel() {
               </CardHeader>
               <CardContent className="grid gap-3 sm:grid-cols-2">
                 {Object.entries(dashboard.byStatus || {}).map(([status, count]) => (
-                  <div key={status} className="rounded-xl border border-border/60 bg-background/40 p-3">
+                  <Link key={status} to={`/admin?tab=generations&status=${encodeURIComponent(status)}`} className="rounded-xl border border-border/60 bg-background/40 p-3 hover:bg-secondary">
                     <p className="text-xs uppercase text-muted-foreground">{status}</p>
                     <p className="mt-2 text-xl font-semibold text-foreground">{count}</p>
-                  </div>
+                  </Link>
                 ))}
                 {Object.entries(dashboard.byKind || {}).map(([kind, count]) => (
-                  <div key={kind} className="rounded-xl border border-border/60 bg-background/40 p-3">
+                  <Link key={kind} to={`/admin?tab=generations&kind=${encodeURIComponent(kind)}`} className="rounded-xl border border-border/60 bg-background/40 p-3 hover:bg-secondary">
                     <p className="text-xs uppercase text-muted-foreground">{kind}</p>
                     <p className="mt-2 text-xl font-semibold text-foreground">{count}</p>
-                  </div>
+                  </Link>
                 ))}
               </CardContent>
             </Card>
@@ -621,6 +685,7 @@ export default function AdminPanel() {
                   <div key={item.id || `${item.userId}-${item.createdAt}`} className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-background/40 px-3 py-2">
                     <div className="min-w-0">
                       <p className="truncate text-sm text-foreground">{item.reason || item.type}</p>
+                      <p className="truncate text-xs text-muted-foreground">{usersById.get(item.userId)?.email || item.userId}</p>
                       <p className="truncate text-xs text-muted-foreground">{formatDate(item.createdAt)}</p>
                     </div>
                     <span className={cn('shrink-0 text-sm font-semibold', item.amount >= 0 ? 'text-emerald-300' : 'text-red-300')}>
@@ -662,9 +727,23 @@ export default function AdminPanel() {
                     <td className="px-5 py-3 text-muted-foreground">{user.creditsUsed}</td>
                     <td className="px-5 py-3"><StatusBadge status={user.accountStatus || 'active'} /></td>
                     <td className="px-5 py-3 text-right">
-                      <Button size="sm" variant="outline" onClick={() => setAdjustingUser(user.id)}>
-                        Adjust
-                      </Button>
+                      <div className="flex justify-end gap-2">
+                        {(['add', 'remove'] as const).map((action) => (
+                          <Button key={action} size="sm" variant="outline" onClick={() => {
+                            setAdjustingUser(user.id);
+                            setCreditAction(action);
+                            setCreditAmount(10);
+                            setCreditReason('Manual admin credit adjustment');
+                          }}>
+                            {action === 'add' ? 'Add credits' : 'Remove credits'}
+                          </Button>
+                        ))}
+                        {(!user.roleName || user.roleName === 'user') && (
+                          <Button size="sm" variant="outline" className="text-red-400" onClick={() => setDeletingUser(user)}>
+                            Delete account
+                          </Button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -682,6 +761,8 @@ export default function AdminPanel() {
                 <tr>
                   <th className="px-5 py-3">Status</th>
                   <th className="px-5 py-3">Prompt</th>
+                  <th className="px-5 py-3">User</th>
+                  <th className="px-5 py-3">Project</th>
                   <th className="px-5 py-3">Kind</th>
                   <th className="px-5 py-3">Framework</th>
                   <th className="px-5 py-3">Image</th>
@@ -698,6 +779,8 @@ export default function AdminPanel() {
                       <p className="truncate text-foreground">{item.promptPreview || '-'}</p>
                       {item.errorMessage ? <p className="mt-1 truncate text-xs text-red-300">{item.errorMessage}</p> : null}
                     </td>
+                    <td className="px-5 py-3 font-medium text-foreground">{usersById.get(item.userId)?.name || 'Unavailable user'}</td>
+                    <td className="px-5 py-3 text-foreground">{item.websiteName || (item.websiteId ? 'Unavailable project' : 'Not created')}</td>
                     <td className="px-5 py-3 text-muted-foreground">{item.kind}</td>
                     <td className="px-5 py-3 text-muted-foreground">{item.framework || '-'}</td>
                     <td className="px-5 py-3">
@@ -720,6 +803,8 @@ export default function AdminPanel() {
             <table className="w-full min-w-[950px] text-left text-sm">
               <thead className="border-b border-border/60 text-xs uppercase text-muted-foreground">
                 <tr>
+                  <th className="px-5 py-3">User</th>
+                  <th className="px-5 py-3">Project / Reference ID</th>
                   <th className="px-5 py-3">Type</th>
                   <th className="px-5 py-3">Amount</th>
                   <th className="px-5 py-3">Before</th>
@@ -729,8 +814,10 @@ export default function AdminPanel() {
                 </tr>
               </thead>
               <tbody>
-                {ledger.map((item) => (
+                {filteredLedger.map((item) => (
                   <tr key={item.id || `${item.userId}-${item.createdAt}`} className="border-b border-border/40">
+                    <td className="px-5 py-3">{renderUser(item.userId)}</td>
+                    <td className="px-5 py-3 font-mono text-xs text-muted-foreground">{item.referenceId || 'No project reference'}</td>
                     <td className="px-5 py-3 text-muted-foreground">{item.type}</td>
                     <td className={cn('px-5 py-3 font-medium', item.amount >= 0 ? 'text-emerald-300' : 'text-red-300')}>
                       {item.amount >= 0 ? '+' : ''}{item.amount}
@@ -935,13 +1022,32 @@ export default function AdminPanel() {
         </div>
       ) : null}
 
+      {deletingUser ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div role="dialog" aria-modal="true" aria-labelledby="delete-user-title" className="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-2xl">
+            <h2 id="delete-user-title" className="text-lg font-semibold">Delete user account?</h2>
+            <p className="my-4 text-sm text-muted-foreground">
+              Permanently delete the account for {deletingUser.email}? They will lose access immediately.
+              Historical websites, generation logs, and credit records will be retained. This cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" disabled={savingUserAction} onClick={() => setDeletingUser(null)}>Cancel</Button>
+              <Button disabled={savingUserAction} className="bg-red-600 text-white hover:bg-red-700" onClick={handleDeleteUser}>
+                {savingUserAction ? 'Deleting...' : 'Delete account'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {adjustingUser ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-foreground">Adjust Credits</h2>
+              <h2 className="text-lg font-semibold text-foreground">{creditAction === 'add' ? 'Add credits' : 'Remove credits'}</h2>
               <button
                 type="button"
+                disabled={savingUserAction}
                 onClick={() => setAdjustingUser(null)}
                 className="rounded-lg p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
               >
@@ -953,6 +1059,9 @@ export default function AdminPanel() {
                 Amount
                 <input
                   type="number"
+                  min="0.01"
+                  max="100000"
+                  step="any"
                   value={creditAmount}
                   onChange={(event) => setCreditAmount(Number(event.target.value))}
                   className="mt-1 w-full rounded-xl border border-border bg-background/60 px-3 py-2 text-sm outline-none focus:border-emerald-400/50"
@@ -968,10 +1077,10 @@ export default function AdminPanel() {
                 />
               </label>
               <div className="flex justify-end gap-2 pt-2">
-                <Button variant="outline" onClick={() => setAdjustingUser(null)}>Cancel</Button>
-                <Button onClick={handleAdjustCredits} className="gap-2">
+                <Button variant="outline" disabled={savingUserAction} onClick={() => setAdjustingUser(null)}>Cancel</Button>
+                <Button onClick={handleAdjustCredits} disabled={savingUserAction || !Number.isFinite(creditAmount) || creditAmount <= 0 || creditAmount > 100000 || !creditReason.trim()} className="gap-2">
                   <CheckCircle2 className="h-4 w-4" />
-                  Apply
+                  {savingUserAction ? 'Saving...' : 'Apply'}
                 </Button>
               </div>
             </div>

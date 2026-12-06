@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { ObjectId } from 'mongodb';
 import { Website } from '../entities/website.entity';
 import { WebsiteService } from '../website/website.service';
+import { PromptCompressorService } from '../website/prompt-compressor.service';
 import { BlueprintPromptService } from './blueprint-prompt.service';
 import { OpenAIBackendService } from './openai-backend.service';
 import { ProjectMergerService } from './project-merger.service';
@@ -31,6 +32,7 @@ export class FullStackCoordinatorService {
     private readonly frontendBuilder: FrontendBuilderService,
     private readonly validator: GenerationValidatorService,
     @InjectRepository(Website) private readonly websiteRepository: Repository<Website>,
+    private readonly promptCompressor: PromptCompressorService,
   ) {}
 
   async generate(userId: string, prompt: string, requestedName?: string, mode: FullStackGenerationMode = 'production-app'): Promise<Website> {
@@ -38,12 +40,14 @@ export class FullStackCoordinatorService {
 
     this.logger.log(`Starting full-stack generation for user ${userId}, project "${websiteName}", mode "${mode}"`);
     try {
-      const backendPlan = await this.createBackendPlan(prompt, websiteName, mode);
+      // Compress only user requirements, before producing the shared API contract.
+      const brief = await this.promptCompressor.compress(prompt, 'react');
+      const backendPlan = await this.createBackendPlan(brief, websiteName, mode);
       this.logger.log(`Backend plan ready for "${websiteName}" with ${backendPlan.backendFiles.length} files`);
       const isProductionMode = mode === 'production-app' || mode === 'production-crm';
       const frontendPrompt = isProductionMode
-        ? this.blueprintPrompt.createMinimalV0FrontendPrompt(prompt, backendPlan.blueprint)
-        : this.blueprintPrompt.createFrontendPrompt(prompt, backendPlan.blueprint);
+        ? this.blueprintPrompt.createMinimalV0FrontendPrompt(brief, backendPlan.blueprint)
+        : this.blueprintPrompt.createFrontendPrompt(brief, backendPlan.blueprint);
       const project = this.projectMerger.merge(backendPlan, frontendPrompt);
 
       if (isProductionMode && process.env.FULLSTACK_USE_LOCAL_FRONTEND_BUILDER === 'true') {
@@ -92,7 +96,7 @@ export class FullStackCoordinatorService {
               promptLengthHardLimitChars: 5000,
               label: 'fullstack-production-v0',
             }
-          : undefined,
+          : { userPromptOverride: project.frontendPrompt },
       );
 
       const generatedId = generated.id.toString();

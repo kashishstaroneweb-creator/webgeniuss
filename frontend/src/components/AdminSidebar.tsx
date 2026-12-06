@@ -88,6 +88,8 @@ export function AdminSidebar() {
                 key={item.tab}
                 to={item.tab === 'overview' ? '/admin' : `/admin?tab=${item.tab}`}
                 title={isCollapsed ? item.label : undefined}
+                aria-label={isCollapsed ? item.label : undefined}
+                aria-current={isActive ? 'page' : undefined}
                 className={cn(
                   'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-all duration-200',
                   isActive
@@ -97,7 +99,7 @@ export function AdminSidebar() {
                 )}
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                {!isCollapsed && <span>{item.label}</span>}
+                {!isCollapsed && <span className="font-medium">{item.label}</span>}
               </Link>
             );
           })}

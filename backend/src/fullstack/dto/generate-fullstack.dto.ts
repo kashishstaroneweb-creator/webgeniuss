@@ -6,7 +6,7 @@ export class GenerateFullStackDto {
   @IsString()
   @IsNotEmpty()
   @MinLength(3)
-  @MaxLength(12_000)
+  @MaxLength(512_000)
   prompt: string;
 
   @IsString()

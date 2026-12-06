@@ -1,0 +1,106 @@
+Build StudioFlow, a complete full-stack task management app with a polished React frontend and a real Node/Express backend. This is a working application, not a static marketing site. Keep the app focused on authentication and personal tasks. Do not add payments, AI, email providers, external databases, team invitations, or unrelated modules.
+
+VISUAL DIRECTION
+Use a refined productivity dashboard: deep navy #172B3A sidebar, warm white #F7F8FA workspace, white cards, teal #0D9488 primary actions, muted coral accents, and subtle borders. Use a clean sans-serif typeface, strong heading hierarchy, generous whitespace, 12px card corners, restrained shadows, and consistent icons. Avoid a page made only of default browser inputs. Desktop sidebar has StudioFlow wordmark, Overview, Tasks, and signed-in identity with logout. Mobile has a clear menu button and a single-column layout. Every page should feel like the same carefully designed product.
+
+AUTHENTICATION AND OWNERSHIP
+Implement signup, login, current-user lookup, and logout with real backend authentication. Signup accepts name, email, password. Store password hashes, never plaintext; never expose hashes in JSON. Reject duplicate email, invalid email, and passwords shorter than 8 characters. Login failures show a helpful message. Use the generated backend's supported authentication mechanism consistently in frontend requests. Protect all task endpoints and pages. Derive ownership from the authenticated session or token, never a client-submitted userId. A second account must never list, read, modify, or delete another account's tasks. Logout clears credentials and private state. Expired credentials return the user to login. No hardcoded working demo passwords.
+
+TASK SCHEMA AND API
+Task fields: id, title (required trimmed string, 1-120 characters), description (optional string, max 2000 characters), status (enum todo, in_progress, done; default todo), priority (enum low, medium, high; default medium), dueDate (optional YYYY-MM-DD date string), userId (server-owned), createdAt and updatedAt (server-generated timestamps). Backend validates create and update requests and rejects invalid enums and empty titles. Use GET /api/tasks, POST /api/tasks, PATCH /api/tasks/:id, DELETE /api/tasks/:id; allow current-user task retrieval by id if useful. Use a consistent documented JSON shape shared by frontend and backend. Never invent a second endpoint naming convention in the UI. Store records using the supported backend persistence mechanism; tasks must survive browser reloads and backend process restarts while its data directory is retained. Browser-only localStorage task records are insufficient. Do not require an external database or manually supplied third-party keys.
+
+PAGES AND WORKFLOWS
+Login and signup are attractive split layouts with short brand copy, a focused form, visible labels and links between the two screens. Overview shows a welcome heading, Add task button, actual counts for All tasks, To do, In progress, and Done, plus recent tasks and a short upcoming list based on real records. Metric cards navigate to Tasks with the corresponding filter. Tasks has search by title or description, status filter, priority filter, and due-date sorting. Filters may run client-side over the authenticated API result. Show an empty state with Create your first task when no records exist and a different no-results state when filters match nothing.
+
+Creating and editing use a clear dialog or side panel with title, description, status, priority, and optional due date. Saving calls the real API; wait for success before declaring success. Disable duplicate submissions, display field errors, and retain entered data after failed requests. Task cards show title, description excerpt, status chip, priority badge, due date when set, and edit/delete controls. Provide a direct status update control. Deleting asks for confirmation, calls the API, then updates cards and counts. Cancel preserves data. Refreshing after create/edit/delete shows the same state. Navigation, forms, buttons, and dialogs must all work.
+
+ACCESSIBILITY AND STATE
+Use semantic buttons and links, visible focus rings, accessible form labels, readable contrast, keyboard-operable dialogs with Escape to close, and focus return to the trigger. Show real loading, error, retry, success, and empty states. Keep errors beside the relevant form when possible. Show loading skeletons while fetching records. Avoid a misleading empty state before a request completes. Fit a 375px viewport without horizontal overflow. Long task titles wrap; controls remain usable. Respect reduced motion. Do not use emoji as the entire icon system.
+
+IMPLEMENTATION BOUNDARIES
+Build only the entities and routes described above, using the runtime's supported dependencies. Keep frontend/backend contracts exact. Auth pages are public; task pages are protected. Do not mock successful API calls, seed private tasks into every account, or replace backend work with a screenshot. Do not put provider secrets in browser source. Explain API failures in the interface without showing stack traces. Use real API responses for all dashboard numbers. Preserve the strong visual direction while implementing the backend.
+
+STAKEHOLDER REVIEW NOTES
+The following notes deliberately repeat and expand the brief to test long-prompt compression. Merge repetitions into one coherent implementation rather than duplicating sections, routes, or tables. These are requirements for the same small app, not additional apps.
+1. First-run experience
+A newly registered account should see zero tasks and a welcoming empty state. The primary action opens the create form. Do not populate this private workspace with fictional tasks. A returning user sees their own saved work immediately after the authenticated fetch finishes.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+2. Task creation
+The create panel must include title, description, status, priority and due date. Trim title text and show a clear required-field error. On success close the panel and refresh the actual task collection. On failure keep the draft open with its values intact so the user can correct or retry it.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+3. Task editing
+Open edit with the existing values, including optional fields. Users may clear description and due date. PATCH should update the requested task without replacing its id, owner or creation timestamp. The card and overview should reflect the saved result without requiring a manual browser refresh.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+4. Visual hierarchy
+Use a strong page heading, quiet supporting text and an obvious primary action. Secondary actions need less visual weight. Cards should align consistently and have comfortable internal spacing. Teal indicates primary interaction; status is also communicated through text rather than color alone.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+5. Search and filters
+Combine the search input, status filter and priority filter instead of letting one silently reset the others. Provide a clear-filters action. Search is case insensitive over title and description. A no-results message must offer a useful reset action and never imply that existing tasks were deleted.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+6. Ownership boundaries
+The server derives the user identity from verified credentials. Changing an id in the request URL must not expose another account. Never trust a submitted userId. List endpoints return only current-user records. Every mutating request repeats the ownership check on the server.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+7. Account forms
+Signup has name, email and password. Login has email and password. All inputs have persistent visible labels. Autocomplete attributes are sensible. Password input is masked by default. Invalid credentials do not produce a successful transition to a private page. Submission shows a pending state.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+8. Responsive navigation
+At wide widths use a compact dark sidebar and a spacious main area. At phone widths collapse navigation into an accessible menu. Preserve the current active destination. Do not hide logout or the main create action outside the viewport. Long account names must not break the layout.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+9. Persistence checks
+The source of truth is backend storage, not an in-memory browser array. A page refresh after creating a task must retain it. Editing status and reloading must retain the new status. Deletion followed by reloading must keep the task deleted. State should also persist across a backend restart with retained files.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+10. Failure handling
+A failed create or update must not display a success toast or discard a draft. A failed list request offers Retry and preserves useful context. Avoid infinite spinners. If authentication has expired, direct the user to login and remove private task data from the previous session.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+11. Dashboard accuracy
+All tasks counts every owned task once. To do counts only status todo. In progress counts only in_progress. Done counts only done. The four metrics are interactive and open the appropriate list. Recompute after successful create, edit, status changes and delete.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+12. Delete interaction
+Confirmation identifies the selected task by title and explains that deletion removes the task. Cancel has no API side effect. Confirm disables repeated clicks while pending. A server failure leaves the task visible with an error. Successful deletion updates both the list and dashboard totals.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+13. Dates and ordering
+Use optional date-only dueDate values with a consistent human-readable display. An unset date is distinct from an overdue date. Only unfinished tasks with past due dates are overdue. Place undated records consistently during due-date sorting. Avoid shifting a date to yesterday because of time-zone conversion.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+14. Keyboard and dialogs
+Users can navigate controls with Tab and activate them with the keyboard. Opening a dialog moves focus into it. Escape and Cancel close it without saving. Closing returns focus to the opening control. Associate field errors with the corresponding input and keep focus visibly identifiable.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+15. Code and contract discipline
+Frontend routes and API routes are separate concerns. Use the actual backend URL configuration supported by this generator. Use one consistent response envelope and authentication header scheme. Do not write UI fetch calls against imagined endpoints. Keep request property names identical to the shared schema.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+16. Polished details
+Use compact readable badges, a consistent spacing scale and a clean alignment grid. Input focus, hover, disabled and pending states should look deliberate. Avoid giant empty panels and repeated decorative gradients. Include thoughtful empty states that fit the visual language of the dashboard.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+17. Data validation
+Titles consisting only of spaces are invalid. Unknown status and priority values are invalid. The backend owns id, timestamps and owner fields even if a client attempts to override them. Validate lengths on the server as well as in forms. Report errors clearly without exposing private implementation details.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+18. Session switching
+After signing out of account A and signing into account B in the same browser, no task or count from A should remain on screen. New signup starts a separate workspace. Requests with missing or invalid credentials fail rather than returning a shared global dataset.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+19. Scope control
+This is one personal task app. No billing, file uploads, calendar integration, chat, organizations, AI generation or admin console is required. Implement the small requested scope thoroughly. Do not add a sprawling CRM or a marketing landing page instead of the requested authenticated application.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+20. Final manual acceptance
+The reviewer will create an account, create Launch checklist, change it to in_progress with high priority, reload the page, filter the list, cancel a delete, then confirm deletion. A second account will verify isolation. Every displayed result should come from real backend behavior.
+Keep this note consistent with the original data model, exact enum values and the existing page structure. Repeated wording is emphasis, not permission to create duplicate features. Apply it to desktop and mobile, retain the defined visual style, and preserve all API ownership checks. Functional completeness and visual quality are both required.
+
+FINAL REQUIREMENTS - THESE OVERRIDE EARLIER CONFLICTING WORDING
+Exact app name: StudioFlow. Exact statuses: todo, in_progress, done. Exact priorities: low, medium, high. Default status: todo. Default priority: medium. Exact footer copy: Made for focused teams. Use teal #0D9488 primary actions and navy #172B3A sidebar. Do not rename tasks to leads or deals. Keep both description and dueDate optional. New accounts start empty. All dashboard metrics are clickable. Real authenticated task CRUD and per-user isolation are mandatory. Preserve these final details when summarizing this long request.

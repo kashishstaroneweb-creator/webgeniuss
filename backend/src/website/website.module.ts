@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { WebsiteService } from './website.service';
+import { PromptCompressorService } from './prompt-compressor.service';
 import { WebsiteController } from './website.controller';
 import { TemplatesController } from './templates.controller';
 import { Website } from '../entities/website.entity';
@@ -17,8 +18,8 @@ import { VercelDeploymentController } from './vercel-deployment.controller';
 @Module({
   imports: [TypeOrmModule.forFeature([Website, WebsiteTemplate, PromptHistory, User, CreditLedger, GenerationUsage, WebsiteDeployment])],
   controllers: [WebsiteController, TemplatesController, VercelDeploymentController],
-  providers: [WebsiteService, ReactPreviewBuildService, VercelDeploymentService],
-  exports: [WebsiteService],
+  providers: [WebsiteService, PromptCompressorService, ReactPreviewBuildService, VercelDeploymentService],
+  exports: [WebsiteService, PromptCompressorService],
 })
 export class WebsiteModule {}
 

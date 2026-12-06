@@ -35,7 +35,6 @@ export class AdminController {
   }
 
   @Post('users/:id/credits')
-  @Roles(RoleName.SUPERADMIN)
   async adjustCredits(
     @CurrentUser() user: any,
     @Param('id') userId: string,
@@ -47,6 +46,11 @@ export class AdminController {
   @Get('generations')
   async generations() {
     return this.adminService.listGenerations();
+  }
+
+  @Delete('users/:id')
+  async deleteUser(@CurrentUser() user: any, @Param('id') userId: string) {
+    return this.adminService.deleteUser(userId, this.userIdFromRequest(user));
   }
 
   @Get('ledger')

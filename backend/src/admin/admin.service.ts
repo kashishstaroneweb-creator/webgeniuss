@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ObjectId } from 'mongodb';
 import { Repository } from 'typeorm';
@@ -282,7 +282,12 @@ export class AdminService implements OnModuleInit {
 
   async listGenerations() {
     const rows = await this.generationUsageRepository.find({ order: { startedAt: 'DESC' } as any });
-    return rows.map((item) => ({ ...item, id: this.objectIdString(item) }));
+    const websiteIds = [...new Set(rows.map((item) => item.websiteId).filter((id) => id && ObjectId.isValid(id)))];
+    const websites = websiteIds.length
+      ? await this.websiteRepository.find({ where: { _id: { $in: websiteIds.map((id) => new ObjectId(id)) } } as any, select: ['id', 'websiteName'] })
+      : [];
+    const names = new Map(websites.map((website) => [this.objectIdString(website), website.websiteName]));
+    return rows.map((item) => ({ ...item, id: this.objectIdString(item), websiteName: names.get(item.websiteId) || null }));
   }
 
   async listLedger(userId?: string) {
@@ -292,14 +297,18 @@ export class AdminService implements OnModuleInit {
   }
 
   async adjustCredits(userId: string, dto: AdjustCreditsDto, adminUserId: string) {
+    if (!ObjectId.isValid(userId)) throw new BadRequestException('Invalid user ID');
+    if (!Number.isFinite(dto.amount) || dto.amount === 0 || Math.abs(dto.amount) > 100000 || !dto.reason?.trim()) {
+      throw new BadRequestException('Enter a nonzero amount up to 100000 credits and a reason');
+    }
     const user = await this.userRepository.findOne({ where: { _id: new ObjectId(userId) } as any });
     if (!user) {
-      throw new Error('User not found');
+      throw new NotFoundException('User not found');
     }
     const before = Number(user.creditsBalance || 0);
-    const after = Math.max(0, before + Number(dto.amount));
+    const after = before + dto.amount;
+    if (after < 0) throw new BadRequestException('Cannot remove more credits than the available balance');
     user.creditsBalance = after;
-    if (dto.amount < 0) user.creditsUsed = Number(user.creditsUsed || 0) + Math.abs(dto.amount);
     const saved = await this.userRepository.save(user);
     const ledger = await this.creditLedgerRepository.save(
       this.creditLedgerRepository.create({
@@ -314,6 +323,24 @@ export class AdminService implements OnModuleInit {
       }),
     );
     return { user: this.sanitizeUser(saved, await this.roleNameFor(saved.roleId)), ledger };
+  }
+
+  async deleteUser(userId: string, adminUserId: string) {
+    if (!ObjectId.isValid(userId)) throw new BadRequestException('Invalid user ID');
+    if (userId.toLowerCase() === adminUserId.toLowerCase()) {
+      throw new ForbiddenException('You cannot delete your own account');
+    }
+    const user = await this.userRepository.findOne({ where: { _id: new ObjectId(userId) } as any });
+    if (!user) throw new NotFoundException('User not found');
+    const role = user.roleId && ObjectId.isValid(user.roleId)
+      ? await this.roleRepository.findOne({ where: { _id: new ObjectId(user.roleId) } as any })
+      : null;
+    if (role?.name !== RoleName.USER) {
+      throw new ForbiddenException('Only regular user accounts can be deleted');
+    }
+    // Keep historical generation and credit records for auditing.
+    await this.userRepository.delete({ _id: new ObjectId(userId) } as any);
+    return { success: true };
   }
 
   async listTemplates() {

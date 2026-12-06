@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, HttpException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Website } from '../entities/website.entity';
@@ -17,6 +17,7 @@ import type { Response } from 'express';
 import axios, { type AxiosResponse } from 'axios';
 import { CodeSanitizer } from './code-sanitizer';
 import { ReactPreviewBuildService } from './react-preview-build.service';
+import { PromptCompressorService } from './prompt-compressor.service';
 
 type WebsiteFramework = 'next' | 'react' | 'html';
 type V0MessageAttachment = { url: string };
@@ -219,6 +220,7 @@ export class WebsiteService {
     @InjectRepository(WebsiteTemplate)
     private templateRepository: Repository<WebsiteTemplate>,
     private reactPreviewBuildService: ReactPreviewBuildService,
+    private promptCompressor: PromptCompressorService,
   ) {
     const v0Key = WebsiteService.normalizeV0ApiKey(process.env.V0_API_KEY);
     const apiKey = v0Key;
@@ -927,6 +929,8 @@ For dynamic class names use: className={'base-class ' + (condition ? 'active' : 
     try {
       const template = await this.resolveTemplateForGeneration(templateId);
       const promptForModel = this.buildPromptWithTemplate(prompt, websiteName, template);
+      // Generated full-stack contracts have their own budget; do not summarize them.
+      const generationBrief = v0Options?.userPromptOverride ? prompt : await this.promptCompressor.compress(prompt, resolvedFramework);
       if (!skipUsageValidation) {
         usage = await this.beginUsage({
           userId,
@@ -952,7 +956,7 @@ For dynamic class names use: className={'base-class ' + (condition ? 'active' : 
 
       const systemPrompt = v0Options?.systemPromptOverride || this.getV0WebsiteSystemPrompt(resolvedFramework);
 
-      const userPrompt = v0Options?.userPromptOverride || this.buildV0GenerationUserMessage(promptForModel, websiteName, resolvedFramework);
+      const userPrompt = v0Options?.userPromptOverride || this.buildV0GenerationUserMessage(this.buildPromptWithTemplate(generationBrief, websiteName, template), websiteName, resolvedFramework);
       this.checkV0PromptBudget(v0Options?.label || 'website-generate', systemPrompt, userPrompt, v0Options);
       console.log('WebsiteService.generateWebsite - outbound v0 payload preview:', {
         framework: resolvedFramework,
@@ -1013,6 +1017,7 @@ For dynamic class names use: className={'base-class ' + (condition ? 'active' : 
         websiteName
       });
       
+      if (error instanceof HttpException) throw error;
       // Provide more helpful error messages for v0 API
       if (error.message.includes('401') || error.message.includes('Incorrect API key')) {
         const err = new Error(
@@ -1203,8 +1208,10 @@ For dynamic class names use: className={'base-class ' + (condition ? 'active' : 
     const creditCost = this.getCreditCost('generate', resolvedFramework, attachments);
     let usage: GenerationUsage | undefined;
     let template: WebsiteTemplate | null = null;
+    let generationBrief = prompt;
     try {
       template = await this.resolveTemplateForGeneration(templateId);
+      generationBrief = await this.promptCompressor.compress(prompt, resolvedFramework);
       usage = await this.beginUsage({
         userId,
         kind: 'generate',
@@ -1220,8 +1227,7 @@ For dynamic class names use: className={'base-class ' + (condition ? 'active' : 
       return;
     }
     const systemPrompt = this.getV0WebsiteSystemPrompt(resolvedFramework);
-    const promptForModel = this.buildPromptWithTemplate(prompt, websiteName, template);
-    const userMessage = this.buildV0GenerationUserMessage(promptForModel, websiteName, resolvedFramework);
+    const userMessage = this.buildV0GenerationUserMessage(this.buildPromptWithTemplate(generationBrief, websiteName, template), websiteName, resolvedFramework);
     console.log('WebsiteService.pipeV0GenerationStream - outbound v0 payload preview:', {
       framework: resolvedFramework,
       systemLength: systemPrompt.length,
@@ -1324,11 +1330,12 @@ For dynamic class names use: className={'base-class ' + (condition ? 'active' : 
     });
 
     const upstream = axiosRes.data as NodeJS.ReadableStream;
-    upstream.pipe(forward);
-    forward.pipe(res, { end: false });
+    let finalizationStarted = false;
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    const streamStartedAt = Date.now();
 
     const writeSseAndEnd = (event: string, payload: unknown) => {
-      if (res.writableEnded) return;
+      if (res.writableEnded || res.destroyed) return;
       try {
         res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
       } catch {
@@ -1336,8 +1343,17 @@ For dynamic class names use: className={'base-class ' + (condition ? 'active' : 
       }
     };
 
-    const finishWithSse = async () => {
-      if (res.writableEnded) return;
+    const finishWithSse = async (streamError?: Error) => {
+      if (finalizationStarted) return;
+      finalizationStarted = true;
+      upstream.unpipe(forward);
+      forward.unpipe(res);
+      // Close a possibly partial provider SSE frame before sending our own events.
+      if (!res.writableEnded && !res.destroyed) res.write('\n\n');
+      heartbeat = setInterval(() => {
+        if (!res.writableEnded && !res.destroyed) res.write(': generation-in-progress\n\n');
+      }, 15000);
+      heartbeat.unref?.();
       try {
         if (!chatIdCaptured && sseLineCarry.trim()) {
           for (const line of sseLineCarry.split('\n')) {
@@ -1352,12 +1368,18 @@ For dynamic class names use: className={'base-class ' + (condition ? 'active' : 
           chatIdCaptured = this.tryExtractV0ChatIdFromStreamBuffer(sniffBuffer);
         }
         if (!chatIdCaptured) {
-          writeSseAndEnd('finalize-required', {
-            message:
-              'Could not detect v0 chat id from stream; call POST /website/finalize-v0-chat with chatId once generation completes.',
+          throw new Error(streamError
+            ? 'The generation service connection was interrupted before a chat ID was received. Recovery is unavailable; check History before retrying. No generation credits were deducted.'
+            : 'The generation stream ended without a chat ID. Check History before retrying. No generation credits were deducted.');
+        }
+        if (streamError) {
+          console.warn('WebsiteService.pipeV0GenerationStream - recovering existing chat:', {
+            chatId: chatIdCaptured, framework: resolvedFramework,
+            code: (streamError as NodeJS.ErrnoException).code || 'STREAM_ERROR', elapsedMs: Date.now() - streamStartedAt,
           });
-          res.end();
-          return;
+          writeSseAndEnd('generation-progress', { message: 'Connection interrupted. Recovering the existing generation.' });
+          // Poll this chat instead of POSTing another generation. Handles transient 404s too.
+          await this.waitForV0ChatReady({ id: chatIdCaptured } as ChatDetail, true);
         }
         const saved = await this.finalizeWebsiteFromV0Chat(
           userId,
@@ -1374,12 +1396,19 @@ For dynamic class names use: className={'base-class ' + (condition ? 'active' : 
           v0DemoUrl: saved.v0DemoUrl,
         });
         writeSseAndEnd('website-saved', saved);
-        res.end();
+        console.log('WebsiteService.pipeV0GenerationStream - generation saved:', {
+          chatId: chatIdCaptured, websiteId: saved.id, recovered: !!streamError, elapsedMs: Date.now() - streamStartedAt,
+        });
       } catch (e: unknown) {
         await this.completeUsageFailed(usage, e);
         const msg = (e as Error)?.message || String(e);
+        console.error('WebsiteService.pipeV0GenerationStream - generation failed:', {
+          chatId: chatIdCaptured, recovered: !!streamError, message: msg, elapsedMs: Date.now() - streamStartedAt,
+        });
         writeSseAndEnd('website-error', { message: msg });
-        res.end();
+      } finally {
+        if (heartbeat) clearInterval(heartbeat);
+        if (!res.writableEnded && !res.destroyed) res.end();
       }
     };
 
@@ -1387,14 +1416,19 @@ For dynamic class names use: className={'base-class ' + (condition ? 'active' : 
       void finishWithSse();
     });
     forward.on('error', (err: Error) => {
-      console.error('WebsiteService.pipeV0GenerationStream - forward error:', err);
-      writeSseAndEnd('website-error', { message: err.message });
-      if (!res.writableEnded) res.end();
+      void finishWithSse(err);
     });
     upstream.on('error', (err: Error) => {
-      console.error('WebsiteService.pipeV0GenerationStream - upstream error:', err);
-      forward.destroy(err);
+      void finishWithSse(err);
     });
+    upstream.on('close', () => {
+      if (!finalizationStarted && !(upstream as NodeJS.ReadableStream & { readableEnded?: boolean }).readableEnded) {
+        void finishWithSse(Object.assign(new Error('Generation stream closed before completion'), { code: 'ERR_STREAM_PREMATURE_CLOSE' }));
+      }
+    });
+    // Register terminal handlers before allowing provider bytes to flow.
+    forward.pipe(res, { end: false });
+    upstream.pipe(forward);
   }
 
   /**

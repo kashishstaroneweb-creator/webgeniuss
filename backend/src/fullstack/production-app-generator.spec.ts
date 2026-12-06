@@ -251,6 +251,7 @@ describe('Production app generator', () => {
       new FrontendBuilderService(),
       validator,
       repo,
+      { compress: jest.fn(async (prompt: string) => prompt) } as any,
     );
 
     const result = await coordinator.generate('user-1', 'Build inventory management', 'Inventory Desk', 'production-app');
@@ -310,6 +311,7 @@ describe('Production app generator', () => {
       new FrontendBuilderService(),
       validator,
       repo,
+      { compress: jest.fn(async (prompt: string) => prompt) } as any,
     );
 
     const result = await coordinator.edit('user-1', websiteId, { editPrompt: 'make the primary button blue' } as any);
@@ -392,6 +394,7 @@ describe('Production app generator', () => {
       new FrontendBuilderService(),
       validator,
       repo,
+      { compress: jest.fn(async (prompt: string) => prompt) } as any,
     );
 
     const result = await coordinator.edit('user-1', websiteId, { editPrompt: 'add a status field to products and save it' } as any);
@@ -490,6 +493,7 @@ describe('Production app generator', () => {
       new FrontendBuilderService(),
       validator,
       repo,
+      { compress: jest.fn(async (prompt: string) => prompt) } as any,
     );
 
     await coordinator.edit('user-1', websiteId, { editPrompt: 'add priority field low medium high to todos' } as any);
@@ -549,6 +553,7 @@ describe('Production app generator', () => {
       new FrontendBuilderService(),
       validator,
       repo,
+      { compress: jest.fn(async (prompt: string) => prompt) } as any,
     );
 
     const result = await coordinator.edit('user-1', websiteId, { editPrompt: 'add due date to todos' } as any);
