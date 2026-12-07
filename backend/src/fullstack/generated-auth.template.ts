@@ -130,7 +130,11 @@ module.exports = function createAuth(options = {}) {
     }, true);
     res.json({ ok: true });
   }));
-  return { router, requireAuth };
+  const resolvePublicOwner = (id) => withStore((store) => {
+    const owner = store.users.find((candidate) => candidate.id === id);
+    return owner ? { id: owner.id } : null;
+  });
+  return { router, requireAuth, resolvePublicOwner };
 };
 `;
 
@@ -148,8 +152,26 @@ app.use(express.json({ limit: '100kb' }));
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
 const auth = createAuth();
 app.use('/api/auth', auth.router);
-// Authentication runs before every generated application route.
-app.use('/api', auth.requireAuth);
+// Only a platform-compiled manifest can open a public application route.
+let policy = { version: 1, routes: [] };
+try { policy = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, 'access-policy.json'), 'utf8')); }
+catch (error) { if (error.code !== 'ENOENT') throw error; }
+if (policy.version !== 1 || !Array.isArray(policy.routes)) throw new Error('Invalid access policy');
+for (const route of policy.routes) {
+  if (!['GET', 'POST'].includes(route.method) || !/^\/api\/public\/:ownerId\/[A-Za-z0-9_-]+(?:\/(?:[A-Za-z0-9_-]+|:[A-Za-z][A-Za-z0-9_]*))*$/.test(route.path)) throw new Error('Invalid public API policy');
+  app[route.method.toLowerCase()](route.path, (req, res, next) => {
+    if (req.method !== route.method) return next();
+    if (req.body && Object.keys(req.body).some((key) => /^(?:userId|ownerId|createdBy)$/i.test(key))) return res.status(400).json({ message: 'Ownership is resolved by the server' });
+    Promise.resolve(auth.resolvePublicOwner(req.params.ownerId)).then((owner) => {
+      if (!owner) return res.status(404).json({ message: 'Portfolio not found' });
+      req.publicOwner = Object.freeze(owner);
+      req.publicAccess = true;
+      next();
+    }).catch(() => res.status(503).json({ message: 'Public service temporarily unavailable' }));
+  });
+}
+// Unlisted routes and methods remain protected, including legacy projects.
+app.use('/api', (req, res, next) => req.publicAccess === true ? next() : auth.requireAuth(req, res, next));
 if (typeof registerRoutes !== 'function') throw new Error('routes.js must export registerRoutes(app)');
 registerRoutes(app);
 app.use((_req, res) => res.status(404).json({ message: 'Endpoint not found' }));

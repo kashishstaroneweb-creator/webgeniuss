@@ -3,8 +3,10 @@ import axios from 'axios';
 import { FullStackPlan } from './fullstack.types';
 import { GENERATED_AUTH_SOURCE, GENERATED_SERVER_SOURCE } from './generated-auth.template';
 import { addAuthenticationContract } from './generated-auth.contract';
+import { compileAccessPolicy, withAccessPolicy } from './access-policy';
 
 export interface FullStackEditIntent {
+  changesAccess?: boolean;
   mode: 'frontend' | 'fullstack';
   reason: string;
 }
@@ -153,6 +155,7 @@ export class OpenAIBackendService {
     this.validate(plan);
     plan.backendFiles.push({ path: 'server.js', content: GENERATED_SERVER_SOURCE }, { path: 'auth.js', content: GENERATED_AUTH_SOURCE });
     addAuthenticationContract(plan);
+    plan.backendFiles = withAccessPolicy(plan.backendFiles, plan.blueprint);
     this.logger.log(`OpenAI backend plan validated for "${projectName}" with ${plan.backendFiles.length} files`);
     return plan;
   }
@@ -167,7 +170,7 @@ export class OpenAIBackendService {
     if (!apiKey) throw new ServiceUnavailableException('OPENAI_API_KEY is not configured');
 
     const editableFiles = (currentBackendFiles || [])
-      .filter((file) => !['server.js', 'auth.js'].includes(file.path))
+      .filter((file) => !['server.js', 'auth.js', 'access-policy.json'].includes(file.path))
       .map((file) => ({ path: file.path, content: file.content }));
     const model = process.env.OPENAI_BACKEND_MODEL?.trim() || 'gpt-4.1-mini';
     const baseUrl = (process.env.OPENAI_BASE_URL || 'https://api.openai.com').replace(/\/+$/, '');
@@ -223,6 +226,7 @@ export class OpenAIBackendService {
     this.validate(plan);
     plan.backendFiles.push({ path: 'server.js', content: GENERATED_SERVER_SOURCE }, { path: 'auth.js', content: GENERATED_AUTH_SOURCE });
     addAuthenticationContract(plan);
+    plan.backendFiles = withAccessPolicy(plan.backendFiles, plan.blueprint);
     this.logger.log(`OpenAI backend edit validated for "${projectName}" with ${plan.backendFiles.length} files`);
     return plan;
   }
@@ -284,9 +288,10 @@ export class OpenAIBackendService {
   }
 
   private normalizeEditIntent(value: any): FullStackEditIntent {
-    const mode = value?.mode === 'fullstack' ? 'fullstack' : 'frontend';
+    const mode = value?.mode === 'fullstack' || value?.changesAccess === true ? 'fullstack' : 'frontend';
     return {
       mode,
+      changesAccess: value?.changesAccess === true,
       reason: typeof value?.reason === 'string' && value.reason.trim()
         ? value.reason.trim().slice(0, 500)
         : mode === 'fullstack'
@@ -336,13 +341,15 @@ export class OpenAIBackendService {
     if (!plan?.blueprint || !Array.isArray(plan.blueprint.api) || !Array.isArray(plan.blueprint.features) || !Array.isArray(plan.backendFiles)) {
       throw new BadGatewayException('OpenAI response is missing blueprint or backend files');
     }
+    compileAccessPolicy(plan.blueprint);
     const paths = new Set<string>();
     for (const file of plan.backendFiles) {
       if (!file || typeof file.path !== 'string' || typeof file.content !== 'string') {
         throw new BadGatewayException('OpenAI returned an invalid backend file');
       }
       const normalized = file.path.replace(/\\/g, '/').replace(/^\.\//, '');
-      const trustedFile = assembled && (normalized === 'server.js' || normalized === 'auth.js');
+      const trustedFile = assembled && (normalized === 'server.js' || normalized === 'auth.js' || normalized === 'access-policy.json');
+      if (normalized === 'access-policy.json' && file.content !== compileAccessPolicy(plan.blueprint)) throw new BadGatewayException('Remote access policy differs from the API contract. Update both services.');
       if ((!this.allowedFiles.has(normalized) && !trustedFile) || normalized.includes('..')) {
         throw new BadGatewayException(`Backend file is not allowed: ${file.path}`);
       }
@@ -372,6 +379,10 @@ export class OpenAIBackendService {
 
     const serverFile = plan.backendFiles.find((file) => file.path === 'routes.js')!;
     serverFile.content = this.replaceUuidPackageUsage(serverFile.content);
+    // Models sometimes add express.json() to routes while forgetting its approved import.
+    if (/\bexpress\s*\./.test(serverFile.content) && !/\b(?:const|let|var)\s+express\s*=/.test(serverFile.content)) {
+      serverFile.content = `const express = require('express');\n${serverFile.content}`;
+    }
     const hasSupportedRouteExport =
       /module\.exports\s*=/.test(serverFile.content) ||
       /exports\.registerRoutes\s*=/.test(serverFile.content);
@@ -486,8 +497,9 @@ export class OpenAIBackendService {
               items: {
                 type: 'object',
                 additionalProperties: false,
-                required: ['method', 'path', 'description', 'requestBody', 'responseShape'],
+                required: ['method', 'path', 'description', 'requestBody', 'responseShape', 'access'],
                 properties: {
+                  access: { type: 'string', enum: ['public', 'authenticated'] },
                   method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] },
                   path: { type: 'string' },
                   description: { type: 'string' },
@@ -515,8 +527,9 @@ export class OpenAIBackendService {
     return {
       type: 'object',
       additionalProperties: false,
-      required: ['mode', 'reason'],
+      required: ['mode', 'reason', 'changesAccess'],
       properties: {
+        changesAccess: { type: 'boolean' },
         mode: { type: 'string', enum: ['frontend', 'fullstack'] },
         reason: { type: 'string' },
       },
@@ -533,8 +546,12 @@ Backend rules:
 - Do not use uuid, nanoid, shortid, or any ID package. For IDs, use require('crypto').randomUUID().
 - Return exactly routes.js, package.json, data.json and optionally .env.example. Use CommonJS.
 - routes.js MUST define function registerRoutes(app) and end with module.exports = { registerRoutes } or module.exports = registerRoutes. Register application routes on that app. Do NOT create an Express app or call listen; WebGenius supplies server.js.
+- The host already parses JSON. Do not add redundant express.json() middleware; if using Express utilities, import express explicitly. Use trusted req.user / req.publicOwner rather than inventing authentication or public-owner resolver middleware.
 - WebGenius supplies tested signup/login/session authentication in auth.js. Do NOT implement authentication or define /api/auth or /api/health endpoints yourself.
-- All application endpoints require a Bearer session token. req.user contains { id, email, name } from trusted middleware. Never accept identity or ownership from request bodies.
+- Mark EVERY endpoint access as public or authenticated. Private application endpoints require a Bearer session token; req.user contains { id, email, name } from trusted middleware. Never accept identity or ownership from request bodies.
+- Implement public browsing and anonymous submissions only when required by the supplied experience plan. Public routes MUST be GET/POST /api/public/:ownerId/... with simple literal or :parameter path segments, not wildcards or regex. The host resolves :ownerId to a real account and provides req.publicOwner.id. Public owner identifiers come from an owner's signup/login user.id and shareable portfolio URL, never a default hardcoded account.
+- Public GET responses must filter by req.publicOwner.id AND published === true and explicitly project public-safe fields; never expose drafts, inquiries, contact email, credentials or private management fields. Include a published boolean in publishable record models and management forms. Public POST submissions must validate an allowlist of fields and set userId from req.publicOwner.id; never accept ownerId/userId/createdBy from request bodies. Anonymous requests do NOT have req.user. Non-public management endpoints remain authenticated and use req.user.id, including reading submissions.
+- Preserve explicit page access and user journeys from the experience plan. Do not convert a public portfolio/storefront into a login-first task dashboard.
 - For user-owned records, persist userId from req.user.id, filter all reads by it, and check ownership before updates/deletes. Return 404 for records owned by others.
 - Do not include passwords, salts, tokens, sessions, or auth users in data.json, the dataModels or application API responses. Do not read/write auth-data.json. Do not serve static directories.
 - Persist CRUD data in data.json using fs/promises. Use safe sequential writes and create the file if missing.
@@ -553,6 +570,7 @@ Backend rules:
 Backend edit rules:
 - You are editing an existing generated backend plan. Return the complete updated blueprint and complete updated editable backend files.
 - Preserve every existing API, data model, field, route, and behavior unless the user explicitly asks to change or remove it.
+- Preserve each existing endpoint's access (missing access means authenticated). Never make a private endpoint public unless the edit explicitly requests that change. Preserve public owner scoping, published-only reads and server-assigned submission ownership.
 - Update the blueprint and routes.js together so they exactly match.
 - If a field/entity/status/category/date/owner relationship is added or changed, update all affected CRUD endpoints: create validation, update validation, list/read response shape, dashboard summaries, filters, and data defaults.
 - Keep existing records compatible: new fields must be optional or receive safe defaults when old data lacks them.
@@ -571,6 +589,7 @@ Use "fullstack" for:
 - changing create/edit/delete/list behavior for records
 - adding filters/search/sorting that require API or stored fields
 - changing auth, roles, ownership, permissions, or validation
+- Set changesAccess true ONLY when the user explicitly requests changing public/private API access or adding public API capabilities; otherwise false. Access changes always require fullstack mode. A visual redesign or editing a published record is not an API permission change.
 - any request where CRUD APIs, data.json, routes.js, or the blueprint must change
 
 Examples:

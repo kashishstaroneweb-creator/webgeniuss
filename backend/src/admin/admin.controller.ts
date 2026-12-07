@@ -1,4 +1,7 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards, UseInterceptors, DefaultValuePipe, ParseIntPipe } from '@nestjs/common';
+import { AdminActivityInterceptor } from './admin-activity.interceptor';
+import { AdminActivityService } from './admin-activity.service';
+import { AdminInsightsService } from './admin-insights.service';
 import { AdminService } from './admin.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -12,8 +15,17 @@ import { UpdateTemplateDto } from './dto/update-template.dto';
 @Controller('admin')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(RoleName.SUPERADMIN, RoleName.ADMIN)
+@UseInterceptors(AdminActivityInterceptor)
 export class AdminController {
-  constructor(private adminService: AdminService) {}
+  constructor(private adminService: AdminService, private activity: AdminActivityService, private insights: AdminInsightsService) {}
+
+  @Get('activity')
+  async activityLog() { return this.activity.list(); }
+
+  @Get('analytics')
+  async analytics(@Query('days', new DefaultValuePipe(30), ParseIntPipe) days: number) {
+    return this.insights.analytics(days);
+  }
 
   private userIdFromRequest(user: any): string {
     return user.id || user._id?.toString();

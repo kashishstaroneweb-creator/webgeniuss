@@ -48,6 +48,17 @@ export class GenerationUsage {
   @Column({ type: 'text', nullable: true })
   errorMessage?: string;
 
+  @Column({ nullable: true }) errorCode?: string;
+  @Column({ nullable: true }) failureStage?: 'compression' | 'experience_plan' | 'backend_plan' | 'generation';
+  @Column({ nullable: true }) providerStatus?: number;
+  @Column({ nullable: true }) inputBytes?: number;
+  @Column({ nullable: true }) briefBytes?: number;
+  @Column({ nullable: true }) compressionDurationMs?: number;
+  @Column({ nullable: true }) generationMode?: 'website' | 'fullstack';
+  @Column({ nullable: true }) providerCostUsd?: number;
+  @Column({ nullable: true }) inputTokens?: number;
+  @Column({ nullable: true }) outputTokens?: number;
+
   @CreateDateColumn()
   startedAt: Date;
 

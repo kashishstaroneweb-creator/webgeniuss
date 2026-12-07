@@ -20,6 +20,19 @@ export class PromptCompressorService {
   // UTF-8 bytes are a conservative size bound across languages, unlike chars / 4.
   private bytes(text: string): number { return Buffer.byteLength(text, 'utf8'); }
 
+  // Full-stack callers pass narrative only. Contracts and literal design requirements stay outside this call.
+  async compressFrontendNarrative(input: string, targetBytes: number, includeDesign = false): Promise<string> {
+    if (this.bytes(input) <= targetBytes) return input;
+    const apiKey = process.env.OPENAI_API_KEY?.trim();
+    if (!apiKey) throw new ServiceUnavailableException('Frontend brief compression requires OPENAI_API_KEY.');
+    const traceId = randomUUID().slice(0, 8);
+    const started = Date.now();
+    const result = await this.summarize(input, 'react', 'generate', targetBytes, started + 120000, apiKey,
+      includeDesign ? 'Compact DESIGN and WORKFLOWS into terse directives. The API contract and page access are supplied separately: avoid repeating their fields or backend implementation. Prioritize product-specific composition, typography, exact color codes, imagery/URLs, responsive behavior, auth presentation, explicit exclusions and final corrections. Preserve all supplied literal colors and URLs verbatim. Do not substitute a generic dashboard or theme. Keep unique workflows not implied by the contract. This is a strict byte budget; return a complete brief under it.' : 'Compact frontend workflows only. Keep every distinct behavior, validation, permission and final correction. API contract and exact design are supplied separately; do not invent or repeat backend implementation.', traceId);
+    this.log('log', traceId, 'frontend_narrative.completed', { inputBytes: this.bytes(input), outputBytes: this.bytes(result), targetBytes, durationMs: Date.now() - started });
+    return result;
+  }
+
   private chunks(text: string, limit: number): string[] {
     const result: string[] = [];
     let chunk = '';

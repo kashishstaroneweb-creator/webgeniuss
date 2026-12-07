@@ -13,6 +13,7 @@ import { AppPlannerService } from './app-planner.service';
 import { BackendBuilderService } from './backend-builder.service';
 import { FrontendBuilderService } from './frontend-builder.service';
 import { GenerationValidatorService } from './generation-validator.service';
+import { ExperiencePlannerService } from './experience-planner.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Website]), WebsiteModule],
@@ -27,6 +28,7 @@ import { GenerationValidatorService } from './generation-validator.service';
     BackendBuilderService,
     FrontendBuilderService,
     GenerationValidatorService,
+    ExperiencePlannerService,
   ],
 })
 export class FullStackModule {}

@@ -10,15 +10,19 @@ import { Website } from '../entities/website.entity';
 import { WebsiteTemplate } from '../entities/website-template.entity';
 import { UserModule } from '../user/user.module';
 import { WebsiteModule } from '../website/website.module';
+import { AdminActivity } from '../entities/admin-activity.entity';
+import { AdminActivityService } from './admin-activity.service';
+import { AdminActivityInterceptor } from './admin-activity.interceptor';
+import { AdminInsightsService } from './admin-insights.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([User, Role, Website, WebsiteTemplate, CreditLedger, GenerationUsage]),
+    TypeOrmModule.forFeature([User, Role, Website, WebsiteTemplate, CreditLedger, GenerationUsage, AdminActivity]),
     UserModule,
     WebsiteModule,
   ],
   controllers: [AdminController],
-  providers: [AdminService],
+  providers: [AdminService, AdminActivityService, AdminActivityInterceptor, AdminInsightsService],
   exports: [AdminService],
 })
 export class AdminModule {}

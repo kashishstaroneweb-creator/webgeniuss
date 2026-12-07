@@ -13,6 +13,7 @@ import { AdjustCreditsDto } from './dto/adjust-credits.dto';
 import { CreateTemplateFromWebsiteDto } from './dto/create-template-from-website.dto';
 import { UpdateTemplateDto } from './dto/update-template.dto';
 import { WebsiteService } from '../website/website.service';
+import { diagnosticText } from '../common/diagnostic-text';
 
 @Injectable()
 export class AdminService implements OnModuleInit {
@@ -255,7 +256,8 @@ export class AdminService implements OnModuleInit {
       recentGenerations: generations
         .slice()
         .sort((a, b) => new Date(b.startedAt || b.updatedAt).getTime() - new Date(a.startedAt || a.updatedAt).getTime())
-        .slice(0, 8),
+        .slice(0, 8)
+        .map((item) => ({ ...item, errorMessage: item.errorMessage ? diagnosticText(item.errorMessage) : undefined })),
       topUsers: users
         .slice()
         .sort((a, b) => Number(b.creditsUsed || 0) - Number(a.creditsUsed || 0))
@@ -287,7 +289,7 @@ export class AdminService implements OnModuleInit {
       ? await this.websiteRepository.find({ where: { _id: { $in: websiteIds.map((id) => new ObjectId(id)) } } as any, select: ['id', 'websiteName'] })
       : [];
     const names = new Map(websites.map((website) => [this.objectIdString(website), website.websiteName]));
-    return rows.map((item) => ({ ...item, id: this.objectIdString(item), websiteName: names.get(item.websiteId) || null }));
+    return rows.map((item) => ({ ...item, errorMessage: item.errorMessage ? diagnosticText(item.errorMessage) : undefined, id: this.objectIdString(item), websiteName: names.get(item.websiteId) || null }));
   }
 
   async listLedger(userId?: string) {
