@@ -26,9 +26,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { cn } from '@/lib/utils';
 import WebsitePreview from '@/components/WebsitePreview';
 import { GeneratingLoader } from '@/components/GeneratingLoader';
-import { AdminAnalytics, AdminActivityLog } from '@/components/AdminInsights';
 
-type AdminTab = 'overview' | 'users' | 'generations' | 'ledger' | 'templates' | 'analytics' | 'activity';
+type AdminTab = 'overview' | 'users' | 'generations' | 'ledger' | 'templates';
 
 interface AdminDashboard {
   totals: {
@@ -85,17 +84,6 @@ interface GenerationUsage {
   v0ChatId?: string;
   durationMs?: number;
   errorMessage?: string;
-  errorCode?: string;
-  failureStage?: string;
-  providerStatus?: number;
-  inputBytes?: number;
-  briefBytes?: number;
-  compressionDurationMs?: number;
-  generationMode?: string;
-  providerCostUsd?: number;
-  inputTokens?: number;
-  outputTokens?: number;
-  finishedAt?: string;
   startedAt?: string;
 }
 
@@ -253,8 +241,6 @@ const formatNumber = (value?: number) => {
 };
 
 const adminTabCopy: Record<AdminTab, { title: string; description: string }> = {
-  analytics: { title: 'Usage Analytics', description: 'Explore generation volume, credit charges, and reported provider costs by date, stack, and user.' },
-  activity: { title: 'Admin Activity', description: 'Review account, credit, and template actions performed by administrators.' },
   overview: {
     title: 'Admin Overview',
     description: 'Monitor users, generations, credits, and v0-linked operational health.',
@@ -278,10 +264,10 @@ const adminTabCopy: Record<AdminTab, { title: string; description: string }> = {
 };
 
 export default function AdminPanel() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
   const activeTab: AdminTab =
-    requestedTab === 'users' || requestedTab === 'analytics' || requestedTab === 'activity' ||
+    requestedTab === 'users' ||
     requestedTab === 'generations' ||
     requestedTab === 'ledger' ||
     requestedTab === 'templates'
@@ -388,10 +374,10 @@ export default function AdminPanel() {
     return generations.filter((item) => {
       if (searchParams.get('status') && item.status !== searchParams.get('status')) return false;
       if (searchParams.get('kind') && item.kind !== searchParams.get('kind')) return false;
-      if (searchParams.get('framework') && (item.generationMode === 'fullstack' ? 'fullstack' : item.framework) !== searchParams.get('framework')) return false;
+      if (searchParams.get('framework') && item.framework !== searchParams.get('framework')) return false;
       if (searchParams.get('date') === 'today' && (!item.startedAt || new Date(item.startedAt).toDateString() !== new Date().toDateString())) return false;
       const user = usersById.get(item.userId);
-      return [user?.name, user?.email, item.userId, item.websiteId, item.websiteName, item.promptPreview, item.framework, item.generationMode, item.status, item.v0ChatId, item.errorMessage, item.errorCode, item.failureStage].some((value) =>
+      return [user?.name, user?.email, item.userId, item.websiteId, item.websiteName, item.promptPreview, item.framework, item.status, item.v0ChatId].some((value) =>
         String(value || '').toLowerCase().includes(needle),
       );
     });
@@ -540,12 +526,7 @@ export default function AdminPanel() {
       </header>
 
       <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-end">
-        {activeTab === 'generations' ? <>
-          {(['status', 'framework'] as const).map((filter) => <label key={filter} className="text-sm capitalize">{filter} <select className="rounded-lg border border-border bg-background px-3 py-2 text-sm" value={searchParams.get(filter) || ''} onChange={(event) => { const next = new URLSearchParams(searchParams); if (event.target.value) next.set(filter, event.target.value); else next.delete(filter); setSearchParams(next); }}>
-            <option value="">All</option>{(filter === 'status' ? ['success', 'failed', 'started'] : ['react', 'next', 'html', 'fullstack']).map((value) => <option key={value} value={value}>{value}</option>)}
-          </select></label>)}
-        </> : null}
-        {activeTab !== 'overview' && activeTab !== 'analytics' ? (
+        {activeTab !== 'overview' ? (
           <div className="relative w-full lg:w-80">
             <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
             <input
@@ -772,8 +753,6 @@ export default function AdminPanel() {
         </Card>
       ) : null}
 
-      {activeTab === 'analytics' ? <AdminAnalytics /> : null}
-      {activeTab === 'activity' ? <AdminActivityLog query={query} /> : null}
       {activeTab === 'generations' ? (
         <Card className="rounded-2xl">
           <CardContent className="overflow-x-auto px-0">
@@ -799,40 +778,21 @@ export default function AdminPanel() {
                     <td className="max-w-[360px] px-5 py-3">
                       <p className="truncate text-foreground">{item.promptPreview || '-'}</p>
                       {item.errorMessage ? <p className="mt-1 truncate text-xs text-red-300">{item.errorMessage}</p> : null}
-                      <details className="mt-2 max-w-[360px] text-xs">
-                        <summary className="cursor-pointer text-emerald-400">View run details</summary>
-                        <div className="mt-3 space-y-2 break-words rounded-lg border border-border bg-background p-3">
-                          <p>Result: {item.status} · {item.generationMode || item.framework || 'Unknown stack'}</p>
-                          {item.failureStage && <p>Failure stage: {item.failureStage.replace('_', ' ')}</p>}
-                          <p>Started: {formatDate(item.startedAt)}</p><p>Finished: {formatDate(item.finishedAt)}</p>
-                          <p>Duration: {formatDuration(item.durationMs)}</p>
-                          <p>Estimated credits: {item.estimatedCostCredits} · Charged: {item.actualCostCredits ?? (item.status === 'failed' ? 0 : 'Not recorded')}</p>
-                          <p>Original prompt: {item.inputBytes == null ? 'Not recorded' : `${item.inputBytes.toLocaleString()} bytes`}</p>
-                          <p>Generation brief: {item.briefBytes == null ? 'Not recorded' : `${item.briefBytes.toLocaleString()} bytes`}</p>
-                          <p>Compression: {item.inputBytes == null || item.briefBytes == null ? 'Not recorded' : item.briefBytes < item.inputBytes ? 'Compressed' : 'Skipped'} · {item.compressionDurationMs == null ? 'Duration unavailable' : `${item.compressionDurationMs}ms`}</p>
-                          <p>Provider cost (USD): {item.providerCostUsd == null ? 'Unavailable' : `$${item.providerCostUsd}`}</p>
-                          <p>Tokens in / out: {item.inputTokens ?? 'Unavailable'} / {item.outputTokens ?? 'Unavailable'}</p>
-                          <p>Provider error code: {item.errorCode || 'Not recorded'} · HTTP status: {item.providerStatus ?? 'Not recorded'}</p>
-                          <p>v0 chat: {item.v0ChatId || 'Not recorded'}</p>
-                          {item.errorMessage && <p className="whitespace-pre-wrap text-red-400">{item.errorMessage}</p>}
-                        </div>
-                      </details>
                     </td>
                     <td className="px-5 py-3 font-medium text-foreground">{usersById.get(item.userId)?.name || 'Unavailable user'}</td>
                     <td className="px-5 py-3 text-foreground">{item.websiteName || (item.websiteId ? 'Unavailable project' : 'Not created')}</td>
                     <td className="px-5 py-3 text-muted-foreground">{item.kind}</td>
-                    <td className="px-5 py-3 text-muted-foreground">{item.generationMode === 'fullstack' ? 'fullstack' : item.framework || '-'}</td>
+                    <td className="px-5 py-3 text-muted-foreground">{item.framework || '-'}</td>
                     <td className="px-5 py-3">
                       {item.imageAttached ? <Image className="h-4 w-4 text-emerald-300" /> : <span className="text-muted-foreground">-</span>}
                     </td>
-                    <td className="px-5 py-3 text-muted-foreground">{item.actualCostCredits ?? (item.status === 'failed' ? 0 : item.status === 'started' ? `${item.estimatedCostCredits} estimated` : 'Not recorded')}</td>
+                    <td className="px-5 py-3 text-muted-foreground">{item.actualCostCredits ?? item.estimatedCostCredits}</td>
                     <td className="px-5 py-3 text-muted-foreground">{formatDuration(item.durationMs)}</td>
                     <td className="px-5 py-3 text-muted-foreground">{formatDate(item.startedAt)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            {!filteredGenerations.length && <p className="p-6 text-center text-sm text-muted-foreground">No matching generations.</p>}
           </CardContent>
         </Card>
       ) : null}

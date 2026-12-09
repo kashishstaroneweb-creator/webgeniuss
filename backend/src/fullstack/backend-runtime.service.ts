@@ -6,9 +6,8 @@ import * as fs from 'fs';
 import { ObjectId } from 'mongodb';
 import * as path from 'path';
 import { Repository } from 'typeorm';
-import { Website, FullStackBlueprint } from '../entities/website.entity';
+import { Website } from '../entities/website.entity';
 import { GENERATED_AUTH_SOURCE, GENERATED_SERVER_SOURCE } from './generated-auth.template';
-import { withAccessPolicy } from './access-policy';
 
 interface RunningBackend {
   child: ChildProcessWithoutNullStreams;
@@ -36,7 +35,7 @@ export class BackendRuntimeService implements OnModuleInit, OnModuleDestroy {
     this.idleTimer.unref();
   }
 
-  async deploy(websiteId: string, backendFiles: Array<{ path: string; content: string }>, blueprint?: FullStackBlueprint): Promise<Website> {
+  async deploy(websiteId: string, backendFiles: Array<{ path: string; content: string }>): Promise<Website> {
     if (!ObjectId.isValid(websiteId)) throw new BadRequestException('Invalid generated project ID');
     if (!backendFiles.length) throw new BadRequestException('Generated backend files are required');
     let website = await this.websites.findOne({ where: { _id: new ObjectId(websiteId) } as any });
@@ -49,7 +48,6 @@ export class BackendRuntimeService implements OnModuleInit, OnModuleDestroy {
       website.prompt = 'Runtime mirror for a locally generated full-stack project';
     }
     website.backendFiles = backendFiles;
-    if (blueprint) website.fullStackBlueprint = blueprint;
     website.backendStatus = 'generated';
     this.logger.log(`Deploying generated backend runtime ${websiteId} with ${backendFiles.length} files`);
     const persisted = await this.websites.save(website);
@@ -96,7 +94,7 @@ export class BackendRuntimeService implements OnModuleInit, OnModuleDestroy {
     const port = this.allocatePort();
     const workspace = this.workspaceFor(websiteId);
     await fs.promises.mkdir(workspace, { recursive: true });
-    for (const file of withAccessPolicy(website.backendFiles, website.fullStackBlueprint || { api: [] } as any)) {
+    for (const file of website.backendFiles) {
       const target = path.resolve(workspace, file.path);
       if (!target.startsWith(workspace + path.sep)) throw new BadRequestException('Invalid generated backend path');
       if (file.path === 'data.json' && fs.existsSync(target)) continue;

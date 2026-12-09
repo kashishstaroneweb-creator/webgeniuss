@@ -33,7 +33,7 @@ export class FullStackController {
     this.logger.log(`Remote backend-plan requested for "${websiteName}"`);
     try {
       const plan = await this.openAIBackend.generateDirect(dto.prompt, websiteName);
-      const runtime = await this.backendRuntime.deploy(new ObjectId().toString(), plan.backendFiles, plan.blueprint);
+      const runtime = await this.backendRuntime.deploy(new ObjectId().toString(), plan.backendFiles);
       const runtimeId = runtime.id.toString();
       this.logger.log(`Remote backend-plan ready for "${websiteName}" with runtime ${runtimeId}`);
       return {

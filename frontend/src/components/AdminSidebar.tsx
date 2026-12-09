@@ -18,8 +18,6 @@ const adminNavItems = [
   { icon: BarChart3, label: 'Overview', tab: 'overview' },
   { icon: Users, label: 'Users', tab: 'users' },
   { icon: Activity, label: 'Generations', tab: 'generations' },
-  { icon: BarChart3, label: 'Usage Analytics', tab: 'analytics' },
-  { icon: ShieldCheck, label: 'Admin Activity', tab: 'activity' },
   { icon: Coins, label: 'Credit Ledger', tab: 'ledger' },
   { icon: LayoutTemplate, label: 'Templates', tab: 'templates' },
 ] as const;

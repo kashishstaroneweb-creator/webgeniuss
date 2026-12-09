@@ -251,7 +251,7 @@ describe('Production app generator', () => {
       new FrontendBuilderService(),
       validator,
       repo,
-      { plan: jest.fn(async (prompt: string) => ({ version: 1, functionalBrief: prompt, designBrief: 'Product-specific editorial typography, strong hierarchy and responsive layouts.', pages: [{ path: '/', name: 'Inventory', purpose: 'Manage inventory', access: 'authenticated' }], initialDestination: '/' })) } as any,
+      { compress: jest.fn(async (prompt: string) => prompt) } as any,
     );
 
     const result = await coordinator.generate('user-1', 'Build inventory management', 'Inventory Desk', 'production-app');
@@ -259,12 +259,13 @@ describe('Production app generator', () => {
     expect(result.backendStatus).toBe('running');
     expect(websiteService.generateWebsite).toHaveBeenCalledTimes(1);
     const call = websiteService.generateWebsite.mock.calls[0];
-    expect(call[1]).toContain('Inventory Desk');
-    expect(call[1]).toContain('/api/products');
+    expect(call[1]).toContain('App: Inventory Desk');
+    expect(call[1]).toContain('GET /api/products');
     expect(call[8]).toMatchObject({
       maxAttempts: 1,
       retryWithSync: false,
-      promptHardLimitBytes: 5000,
+      promptLengthWarningChars: 4000,
+      promptLengthHardLimitChars: 5000,
       label: 'fullstack-production-v0',
     });
     expect(call[8].systemPromptOverride.length).toBeLessThan(2_000);
@@ -310,7 +311,7 @@ describe('Production app generator', () => {
       new FrontendBuilderService(),
       validator,
       repo,
-      { plan: jest.fn(async (prompt: string) => ({ version: 1, functionalBrief: prompt, designBrief: 'Product-specific editorial typography, strong hierarchy and responsive layouts.', pages: [{ path: '/', name: 'Inventory', purpose: 'Manage inventory', access: 'authenticated' }], initialDestination: '/' })) } as any,
+      { compress: jest.fn(async (prompt: string) => prompt) } as any,
     );
 
     const result = await coordinator.edit('user-1', websiteId, { editPrompt: 'make the primary button blue' } as any);
@@ -393,7 +394,7 @@ describe('Production app generator', () => {
       new FrontendBuilderService(),
       validator,
       repo,
-      { plan: jest.fn(async (prompt: string) => ({ version: 1, functionalBrief: prompt, designBrief: 'Product-specific editorial typography, strong hierarchy and responsive layouts.', pages: [{ path: '/', name: 'Inventory', purpose: 'Manage inventory', access: 'authenticated' }], initialDestination: '/' })) } as any,
+      { compress: jest.fn(async (prompt: string) => prompt) } as any,
     );
 
     const result = await coordinator.edit('user-1', websiteId, { editPrompt: 'add a status field to products and save it' } as any);
@@ -492,7 +493,7 @@ describe('Production app generator', () => {
       new FrontendBuilderService(),
       validator,
       repo,
-      { plan: jest.fn(async (prompt: string) => ({ version: 1, functionalBrief: prompt, designBrief: 'Product-specific editorial typography, strong hierarchy and responsive layouts.', pages: [{ path: '/', name: 'Inventory', purpose: 'Manage inventory', access: 'authenticated' }], initialDestination: '/' })) } as any,
+      { compress: jest.fn(async (prompt: string) => prompt) } as any,
     );
 
     await coordinator.edit('user-1', websiteId, { editPrompt: 'add priority field low medium high to todos' } as any);
@@ -552,7 +553,7 @@ describe('Production app generator', () => {
       new FrontendBuilderService(),
       validator,
       repo,
-      { plan: jest.fn(async (prompt: string) => ({ version: 1, functionalBrief: prompt, designBrief: 'Product-specific editorial typography, strong hierarchy and responsive layouts.', pages: [{ path: '/', name: 'Inventory', purpose: 'Manage inventory', access: 'authenticated' }], initialDestination: '/' })) } as any,
+      { compress: jest.fn(async (prompt: string) => prompt) } as any,
     );
 
     const result = await coordinator.edit('user-1', websiteId, { editPrompt: 'add due date to todos' } as any);

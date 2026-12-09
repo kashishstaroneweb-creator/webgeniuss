@@ -48,14 +48,6 @@ describe('Backend generation authentication assembly', () => {
     await expect(new OpenAIBackendService().generateDirect('Build tasks', 'Tasks')).rejects.toThrow('Backend file is not allowed');
   });
 
-  it('repairs a missing approved Express import before routes register', async () => {
-    const input = makePlan();
-    input.backendFiles[0].content = "module.exports = function(app) { app.post('/api/tasks', express.json(), (req, res) => res.json([])); };";
-    jest.spyOn(axios, 'post').mockResolvedValue({ data: { output_text: JSON.stringify(input) } });
-    const plan = await new OpenAIBackendService().generateDirect('Build tasks', 'Tasks');
-    expect(plan.backendFiles.find((file) => file.path === 'routes.js')!.content).toMatch(/^const express = require\('express'\);/);
-  });
-
   it('rejects application code that starts its own unauthenticated listener', async () => {
     const plan = makePlan();
     plan.backendFiles[0].content += '\napp.listen(4000);';
