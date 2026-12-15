@@ -1,6 +1,5 @@
 import { BadGatewayException, Injectable } from '@nestjs/common';
 import { FullStackBlueprint, GeneratedProjectFile } from '../entities/website.entity';
-import { compileAccessPolicy } from './access-policy';
 
 @Injectable()
 export class GenerationValidatorService {
@@ -25,7 +24,6 @@ export class GenerationValidatorService {
   }
 
   validateApi(blueprint: FullStackBlueprint): void {
-    compileAccessPolicy(blueprint);
     const endpointKeys = new Set<string>();
     for (const endpoint of blueprint.api || []) {
       if (!endpoint.path?.startsWith('/api/')) throw new BadGatewayException(`Invalid API path in blueprint: ${endpoint.path}`);

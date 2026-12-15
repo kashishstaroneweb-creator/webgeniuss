@@ -18,7 +18,6 @@ import axios, { type AxiosResponse } from 'axios';
 import { CodeSanitizer } from './code-sanitizer';
 import { ReactPreviewBuildService } from './react-preview-build.service';
 import { PromptCompressorService } from './prompt-compressor.service';
-import { diagnosticText } from '../common/diagnostic-text';
 
 type WebsiteFramework = 'next' | 'react' | 'html';
 type V0MessageAttachment = { url: string };
@@ -29,10 +28,7 @@ type V0GenerationOptions = {
   retryWithSync?: boolean;
   promptLengthWarningChars?: number;
   promptLengthHardLimitChars?: number;
-  promptHardLimitBytes?: number;
-  preservePendingChat?: boolean;
   label?: string;
-  diagnostics?: { inputBytes: number; briefBytes: number; compressionDurationMs: number; generationMode: 'fullstack' };
 };
 
 @Injectable()
@@ -94,7 +90,6 @@ export class WebsiteService {
   }
 
   private checkV0PromptBudget(label: string, systemPrompt: string, userPrompt: string, options?: V0GenerationOptions) {
-    if (options?.promptHardLimitBytes && Buffer.byteLength(userPrompt) > options.promptHardLimitBytes) throw new BadRequestException('The frontend prompt exceeds its UTF-8 byte budget. Split the request into smaller steps.');
     const messageLength = userPrompt.length;
     const systemLength = systemPrompt.length;
     const totalLength = systemLength + messageLength;
@@ -128,7 +123,6 @@ export class WebsiteService {
     credits: number;
     attachments?: V0MessageAttachment[];
     websiteId?: string;
-    diagnostics?: { inputBytes: number; briefBytes: number; compressionDurationMs: number; generationMode?: 'website' | 'fullstack' };
   }) {
     const user = await this.userRepository.findOne({ where: { _id: new ObjectId(args.userId) } as any });
     if (!user) {
@@ -157,7 +151,6 @@ export class WebsiteService {
         imageAttached: !!this.normalizeV0Attachments(args.attachments)?.length,
         status: 'started',
         estimatedCostCredits: args.credits,
-        ...args.diagnostics,
       }),
     );
   }
@@ -207,35 +200,10 @@ export class WebsiteService {
     if (!usage) return;
     const now = new Date();
     usage.status = 'failed';
-    usage.failureStage = usage.failureStage || 'generation';
-    usage.errorMessage = diagnosticText((error as Error)?.message || String(error));
-    const providerError = error as any;
-    if (typeof providerError?.v0ChatId === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(providerError.v0ChatId)) usage.v0ChatId = providerError.v0ChatId;
-    if (typeof providerError?.code === 'string') usage.errorCode = diagnosticText(providerError.code).slice(0, 100);
-    const status = providerError?.response?.status || providerError?.status;
-    if (typeof status === 'number') usage.providerStatus = status;
+    usage.errorMessage = ((error as Error)?.message || String(error)).slice(0, 4000);
     usage.finishedAt = now;
     usage.durationMs = now.getTime() - new Date(usage.startedAt || now).getTime();
     await this.generationUsageRepository.save(usage);
-  }
-
-  async recordPreflightFailure(args: {
-    userId: string; prompt: string; framework: WebsiteFramework; generationMode: 'website' | 'fullstack';
-    failureStage: 'compression' | 'experience_plan' | 'backend_plan'; durationMs: number;
-  }, error: unknown) {
-    // Compression and planning happen before credit validation. Record failures without charging.
-    try {
-      const usage = this.generationUsageRepository.create({
-        userId: args.userId, kind: 'generate', framework: args.framework,
-        promptPreview: this.promptPreview(args.prompt), inputBytes: Buffer.byteLength(args.prompt),
-        generationMode: args.generationMode, failureStage: args.failureStage,
-        imageAttached: false, status: 'started', estimatedCostCredits: 0, actualCostCredits: 0,
-        startedAt: new Date(Date.now() - args.durationMs),
-      });
-      await this.completeUsageFailed(usage, error);
-    } catch {
-      console.error('Could not record generation preflight failure');
-    }
   }
 
   constructor(
@@ -962,15 +930,7 @@ For dynamic class names use: className={'base-class ' + (condition ? 'active' : 
       const template = await this.resolveTemplateForGeneration(templateId);
       const promptForModel = this.buildPromptWithTemplate(prompt, websiteName, template);
       // Generated full-stack contracts have their own budget; do not summarize them.
-      const compressionStarted = Date.now();
-      const generationBrief = v0Options?.userPromptOverride ? prompt : await this.promptCompressor.compress(prompt, resolvedFramework).catch(async (error) => {
-        if (!skipUsageValidation) await this.recordPreflightFailure({ userId, prompt, framework: resolvedFramework, generationMode: 'website', failureStage: 'compression', durationMs: Date.now() - compressionStarted }, error);
-        throw error;
-      });
-      const diagnostics = v0Options?.diagnostics || (v0Options?.userPromptOverride ? undefined : {
-        inputBytes: Buffer.byteLength(prompt), briefBytes: Buffer.byteLength(generationBrief),
-        compressionDurationMs: Date.now() - compressionStarted, generationMode: 'website' as const,
-      });
+      const generationBrief = v0Options?.userPromptOverride ? prompt : await this.promptCompressor.compress(prompt, resolvedFramework);
       if (!skipUsageValidation) {
         usage = await this.beginUsage({
           userId,
@@ -979,7 +939,6 @@ For dynamic class names use: className={'base-class ' + (condition ? 'active' : 
           prompt: displayPrompt?.trim() || prompt,
           credits: creditCost,
           attachments,
-          diagnostics,
         });
       }
       console.log('WebsiteService.generateWebsite - Calling v0 Platform API...');
@@ -1105,7 +1064,6 @@ For dynamic class names use: className={'base-class ' + (condition ? 'active' : 
         throw err;
       }
       
-      if (error?.code === 'V0_GENERATION_PENDING') throw error;
       throw new Error(`Failed to generate website: ${error.message}`);
     }
   }
@@ -1253,11 +1211,7 @@ For dynamic class names use: className={'base-class ' + (condition ? 'active' : 
     let generationBrief = prompt;
     try {
       template = await this.resolveTemplateForGeneration(templateId);
-      const compressionStarted = Date.now();
-      generationBrief = await this.promptCompressor.compress(prompt, resolvedFramework).catch(async (error) => {
-        await this.recordPreflightFailure({ userId, prompt, framework: resolvedFramework, generationMode: 'website', failureStage: 'compression', durationMs: Date.now() - compressionStarted }, error);
-        throw error;
-      });
+      generationBrief = await this.promptCompressor.compress(prompt, resolvedFramework);
       usage = await this.beginUsage({
         userId,
         kind: 'generate',
@@ -1265,7 +1219,6 @@ For dynamic class names use: className={'base-class ' + (condition ? 'active' : 
         prompt: displayPrompt?.trim() || prompt,
         credits: creditCost,
         attachments,
-        diagnostics: { inputBytes: Buffer.byteLength(prompt), briefBytes: Buffer.byteLength(generationBrief), compressionDurationMs: Date.now() - compressionStarted, generationMode: 'website' },
       });
     } catch (e: any) {
       if (!res.headersSent) {
@@ -3036,7 +2989,6 @@ DESIGN (MANDATORY - PRODUCTION-READY):
     chat: ChatDetail,
     usedAsyncCreate: boolean,
     opts?: {
-      preservePendingChat?: boolean;
       followUpMessage?: boolean;
       priorFilesContentSig?: string;
       priorVersionId?: string;
@@ -3088,7 +3040,6 @@ DESIGN (MANDATORY - PRODUCTION-READY):
     );
     await new Promise((r) => setTimeout(r, initialDelay));
     const followUpLoopStart = Date.now();
-    let nextProgressAt = Date.now() + 30000;
     while (Date.now() < deadline) {
       try {
         last = await this.getV0ChatByIdRest(chatId);
@@ -3124,14 +3075,6 @@ DESIGN (MANDATORY - PRODUCTION-READY):
       }
       const files = this.getV0GeneratedFileRecords(last);
       const status = last.latestVersion?.status;
-      if (opts?.preservePendingChat && Date.now() >= nextProgressAt) {
-        console.log('v0.poll.progress', { chatId, status: status || 'awaiting_artifact', fileCount: files.length, durationMs: Date.now() - followUpLoopStart });
-        nextProgressAt = Date.now() + 30000;
-      }
-      if (opts?.preservePendingChat && status === 'failed') {
-        const error = new HttpException({ message: `Frontend provider reported a failed generation (chat ${chatId}).`, code: 'V0_GENERATION_FAILED', v0ChatId: chatId }, 502) as any;
-        error.code = 'V0_GENERATION_FAILED'; error.v0ChatId = chatId; throw error;
-      }
       const sigNow = this.v0FilesContentSignature(last);
       const vidNow = last.latestVersion?.id;
 
@@ -3205,13 +3148,6 @@ DESIGN (MANDATORY - PRODUCTION-READY):
       }
       await new Promise((r) => setTimeout(r, baseInterval));
     }
-    if (opts?.preservePendingChat) {
-      console.warn('v0.poll.incomplete', { chatId, status: last.latestVersion?.status || 'awaiting_artifact', durationMs: Date.now() - followUpLoopStart });
-      const message = `Frontend generation has not completed within the wait limit. Existing provider chat ID: ${chatId}. Check this chat's status before starting another generation; no duplicate request was submitted.`;
-      const error = new HttpException({ message, code: 'V0_GENERATION_PENDING', v0ChatId: chatId }, 504) as any;
-      error.code = 'V0_GENERATION_PENDING'; error.v0ChatId = chatId;
-      throw error;
-    }
     console.warn('WebsiteService - poll stopped; using last chat state (may be empty → triggers retry/sync)');
     if (followUp && priorSig !== undefined) {
       const finalSig = this.v0FilesContentSignature(last);
@@ -3249,7 +3185,6 @@ DESIGN (MANDATORY - PRODUCTION-READY):
     userMessage: string,
     responseMode: 'sync' | 'async' = 'async',
     attachments?: V0MessageAttachment[],
-    preservePendingChat = false,
   ): Promise<ChatDetail> {
     const modelConfiguration = this.getV0ModelConfiguration();
     const normalizedAttachments = this.normalizeV0Attachments(attachments);
@@ -3270,7 +3205,6 @@ DESIGN (MANDATORY - PRODUCTION-READY):
       'promptLength=',
       userMessage.length,
     );
-    const submittedAt = Date.now();
     let result: ChatDetail | ReadableStream;
     const useAxiosFirst = process.env.V0_CREATE_USE_AXIOS_FIRST !== '0';
     try {
@@ -3301,8 +3235,7 @@ DESIGN (MANDATORY - PRODUCTION-READY):
       chat = { ...chat, id: r.chat.id } as ChatDetail;
       console.log('WebsiteService - normalized chat id from nested response.chat.id');
     }
-    if (preservePendingChat) console.log('v0.submitted', { chatId: chat.id, durationMs: Date.now() - submittedAt, inputBytes: Buffer.byteLength(userMessage) });
-    chat = await this.waitForV0ChatReady(chat, responseMode === 'async', preservePendingChat ? { preservePendingChat: true } : undefined);
+    chat = await this.waitForV0ChatReady(chat, responseMode === 'async');
     console.log('WebsiteService - v0 chat ready, chatId=', chat?.id || '(unknown)');
     return chat;
   }
@@ -3452,10 +3385,9 @@ DESIGN (MANDATORY - PRODUCTION-READY):
       }
       let chat: ChatDetail;
       try {
-        chat = await this.invokeV0ChatCreate(systemPrompt, userPrompt, mode, attachments, options?.preservePendingChat);
+        chat = await this.invokeV0ChatCreate(systemPrompt, userPrompt, mode, attachments);
       } catch (e: any) {
         console.warn('WebsiteService - v0 request error:', this.formatV0NetworkError(e));
-        if (e?.code === 'V0_GENERATION_PENDING' || e?.code === 'V0_GENERATION_FAILED') throw e;
         if (this.isV0NonRetryableHttpError(e)) {
           throw e;
         }

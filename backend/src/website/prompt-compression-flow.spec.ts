@@ -17,7 +17,6 @@ describe('Prompt compression in generation flows', () => {
     service.persistWebsiteAfterV0Generation = jest.fn().mockResolvedValue({ id: 'website' });
     service.completeUsageSuccess = jest.fn();
     service.completeUsageFailed = jest.fn();
-    service.recordPreflightFailure = jest.fn();
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
   });
@@ -29,7 +28,6 @@ describe('Prompt compression in generation flows', () => {
     expect(service.fetchWebsiteCodeFromV0).toHaveBeenCalledWith('Stack system instructions', 'Compact brief', undefined, undefined);
     expect(service.persistWebsiteAfterV0Generation).toHaveBeenCalledWith(expect.objectContaining({ prompt: original, displayPrompt: original }));
     expect(service.beginUsage).toHaveBeenCalledWith(expect.objectContaining({ prompt: original }));
-    expect(service.beginUsage).toHaveBeenCalledWith(expect.objectContaining({ diagnostics: expect.objectContaining({ inputBytes: Buffer.byteLength(original), briefBytes: Buffer.byteLength('Compact brief') }) }));
   });
 
   it('preserves a generated full-stack contract override', async () => {
@@ -43,7 +41,6 @@ describe('Prompt compression in generation flows', () => {
     await expect(service.generateWebsite('owner', original, 'My site', 'html')).rejects.toThrow('Compression unavailable');
     expect(service.beginUsage).not.toHaveBeenCalled();
     expect(service.fetchWebsiteCodeFromV0).not.toHaveBeenCalled();
-    expect(service.recordPreflightFailure).toHaveBeenCalledWith(expect.objectContaining({ failureStage: 'compression', generationMode: 'website' }), expect.any(BadGatewayException));
   });
 
   it.each(['next', 'react', 'html'])('compresses before starting the %s streaming flow', async (framework) => {

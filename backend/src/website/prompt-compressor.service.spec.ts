@@ -26,15 +26,6 @@ describe('Long prompt compression', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it('compresses frontend narrative using an explicit budget independently of general compression thresholds', async () => {
-    post.mockResolvedValue(completed('Create/publish collections; visitors submit inquiries.'));
-    const narrative = 'Workflow requirements. '.repeat(150);
-    expect(await service.compressFrontendNarrative(narrative, 2000)).toContain('visitors submit inquiries');
-    expect(post.mock.calls[0][1].input).toBe(narrative);
-    expect(post.mock.calls[0][1].instructions).toContain('API contract and exact design are supplied separately');
-    expect(post.mock.calls[0][1].text.format.schema.properties.brief.maxLength).toBe(2000);
-  });
-
   it.each<PromptFramework>(['next', 'react', 'html'])('compresses a long request for %s', async (framework) => {
     post.mockResolvedValue(completed('Cafe: home, menu, reservations; green branding.'));
     const result = await service.compress('Build a cafe. '.repeat(1500), framework);

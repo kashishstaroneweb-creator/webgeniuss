@@ -7,14 +7,6 @@ export interface GeneratedProjectFile {
   content: string;
 }
 
-export interface FullStackExperience {
-  version: 1;
-  functionalBrief: string;
-  designBrief: string;
-  pages: Array<{ path: string; name: string; purpose: string; access: 'public' | 'authenticated' }>;
-  initialDestination: string;
-}
-
 export interface FullStackBlueprint {
   blueprintVersion?: 1 | 2;
   projectName: string;
@@ -25,7 +17,6 @@ export interface FullStackBlueprint {
     fields: Array<{ name: string; type: 'string' | 'number' | 'boolean'; required: boolean }>;
   }>;
   api: Array<{
-    access?: 'public' | 'authenticated';
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
     path: string;
     description: string;
@@ -46,7 +37,7 @@ export interface FullStackBlueprint {
     fields: Array<{ name: string; type: 'string' | 'number' | 'boolean' | 'date' | 'enum' | 'relation'; required: boolean; relationTo?: string; options?: string[] }>;
   }>;
   relations?: Array<{ from: string; to: string; type: 'many-to-one' | 'one-to-many'; field: string }>;
-  pages?: Array<{ path: string; name: string; moduleKey: string; purpose: string; primaryApi: string[]; access?: 'public' | 'authenticated' }>;
+  pages?: Array<{ path: string; name: string; moduleKey: string; purpose: string; primaryApi: string[] }>;
   navigation?: Array<{ label: string; path: string; moduleKey: string }>;
   dashboardWidgets?: Array<{ key: string; title: string; metric: string; sourceApi: string }>;
   roles?: Array<{ name: string; description: string; permissions: string[] }>;
@@ -113,9 +104,6 @@ export class Website {
   /** Shared contract used by OpenAI for the API and v0 for the UI. */
   @Column({ type: 'json', nullable: true })
   fullStackBlueprint?: FullStackBlueprint;
-
-  @Column({ nullable: true })
-  fullStackExperience?: FullStackExperience;
 
   /** Plain Node.js/Express files generated separately by OpenAI. */
   @Column({ type: 'json', nullable: true })
