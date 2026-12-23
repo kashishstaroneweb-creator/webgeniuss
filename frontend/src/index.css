@@ -210,17 +210,28 @@
     box-shadow: 0 12px 40px 0 rgba(34, 197, 94, 0.1);
   }
 
-  .admin-readable-field {
+  .admin-readable-field,
+  .admin-panel input:not([type='checkbox']):not([type='radio']),
+  .admin-panel textarea,
+  .admin-panel select {
     background: rgba(2, 6, 23, 0.82) !important;
     color: #f8fafc !important;
     -webkit-text-fill-color: #f8fafc !important;
     caret-color: #34d399 !important;
+    color-scheme: dark;
   }
 
-  .admin-readable-field::placeholder {
+  .admin-readable-field::placeholder,
+  .admin-panel input:not([type='checkbox']):not([type='radio'])::placeholder,
+  .admin-panel textarea::placeholder {
     color: #94a3b8 !important;
     -webkit-text-fill-color: #94a3b8 !important;
     opacity: 1 !important;
+  }
+
+  .admin-panel select option {
+    background-color: #020617;
+    color: #f8fafc;
   }
 
   .mobile-preview-shell,

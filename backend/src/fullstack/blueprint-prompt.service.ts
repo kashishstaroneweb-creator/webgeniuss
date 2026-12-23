@@ -41,10 +41,13 @@ Build a polished responsive multi-page app.`;
       ...(apiLines.length ? apiLines : ['GET /api/health -> { ok: true }']),
       '',
       'Auth:',
-      'POST /api/auth/signup body email:string,password:string,name?:string -> { user, token, expiresAt }',
-      'POST /api/auth/login body email:string,password:string -> { user, token, expiresAt }',
+      "POST /api/auth/signup body email:string,password:string,name?:string -> { user:{id,email,name,role:'admin'|'user'}, token, expiresAt } (first account is admin)",
+      "POST /api/auth/login body email:string,password:string -> { user:{id,email,name,role:'admin'|'user'}, token, expiresAt }",
       'GET /api/auth/me -> { user }',
       'POST /api/auth/logout -> { ok: true }',
+      'GET /api/admin/users -> users[] (admin only)',
+      "PATCH /api/admin/users/:id/role body role:'admin'|'user' -> user (admin only)",
+      'DELETE /api/admin/users/:id -> { ok:true } (admin only)',
       '',
       'Rules:',
       '- React/Vite only',
@@ -54,6 +57,8 @@ Build a polished responsive multi-page app.`;
       '- responsive multi-page UI',
       '- login before protected API calls',
       '- send Authorization: Bearer <token> after login',
+      "- include an Admin navigation item and /admin user-management page only when session.user.role === 'admin'",
+      '- admin page must list user name, email, role and provide role-change and delete controls using /api/admin/users',
     ];
 
     return this.compactPrompt(lines.join('\n'));
@@ -89,6 +94,7 @@ Frontend integration rules:
 - Load real data from the API; do not replace application data with static arrays.
 - If /api/auth/signup is in the contract, generate signup/login forms and logout controls. Passwords must contain 12 to 128 characters; show validation and duplicate-email errors.
 - Signup/login return { user, token, expiresAt }. Keep the generated app token in memory (do not use the WebGenius platform token). Send Authorization: Bearer <token> on every protected API call, including /api/auth/me and /api/auth/logout.
+- The first account created by signup is the admin. The returned user includes role: 'admin' | 'user'. Show an Admin navigation item only for admins and build an admin-only /admin page that lists accounts from GET /api/admin/users, changes roles with PATCH /api/admin/users/:id/role, and deletes accounts with DELETE /api/admin/users/:id. Never show admin controls to ordinary users.
 - All application endpoints except /api/health and POST /api/auth/signup or /api/auth/login require authentication. Do not fetch protected data until signed in. On a protected endpoint's 401, clear the session and show login. Never persist passwords. Clear user data on logout; call the logout endpoint to revoke the session.
 - Include loading, empty, validation, success, and API error states.
 - After every create, update, or delete action, keep the visible UI synchronized with the backend.
@@ -130,10 +136,13 @@ Frontend integration rules:
       endpointLines,
       '',
       'Auth endpoints:',
-      '- POST /api/auth/signup body: email, password, name? -> { user, token, expiresAt }',
-      '- POST /api/auth/login body: email, password -> { user, token, expiresAt }',
+      "- POST /api/auth/signup body: email, password, name? -> { user:{id,email,name,role:'admin'|'user'}, token, expiresAt }; first account is admin",
+      "- POST /api/auth/login body: email, password -> { user:{id,email,name,role:'admin'|'user'}, token, expiresAt }",
       '- GET /api/auth/me -> { user }',
       '- POST /api/auth/logout -> { ok: true }',
+      '- GET /api/admin/users -> users[] (admin only)',
+      "- PATCH /api/admin/users/:id/role body role:'admin'|'user' -> user (admin only)",
+      '- DELETE /api/admin/users/:id -> { ok:true } (admin only)',
       '- GET /api/health -> { ok: true }',
     ].join('\n');
   }

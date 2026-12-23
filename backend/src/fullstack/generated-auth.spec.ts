@@ -55,7 +55,21 @@ describe('Generated backend authentication (real HTTP and filesystem)', () => {
     expect(registered.status).toBe(201);
     const result = await request('GET', '/api/private', undefined, registered.data.token);
     expect(result.status).toBe(200);
-    expect(result.data.user).toEqual({ id: expect.any(String), name: 'Alice', email: 'alice@example.com' });
+    expect(result.data.user).toEqual({ id: expect.any(String), name: 'Alice', email: 'alice@example.com', role: 'admin' });
+  });
+
+  it('makes the first account admin and protects user management from later accounts', async () => {
+    const owner = await signup();
+    const member = await signup('bob@example.com');
+    expect(owner.data.user.role).toBe('admin');
+    expect(member.data.user.role).toBe('user');
+    expect((await request('GET', '/api/admin/users', undefined, member.data.token)).status).toBe(403);
+    const users = await request('GET', '/api/admin/users', undefined, owner.data.token);
+    expect(users.status).toBe(200);
+    expect(users.data).toHaveLength(2);
+    const promoted = await request('PATCH', `/api/admin/users/${member.data.user.id}/role`, { role: 'admin' }, owner.data.token);
+    expect(promoted.status).toBe(200);
+    expect(promoted.data.role).toBe('admin');
   });
 
   it('stores independently salted password hashes and hashed session tokens only', async () => {

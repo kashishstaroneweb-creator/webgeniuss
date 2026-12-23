@@ -147,6 +147,7 @@ export class WebsiteService {
         websiteId: args.websiteId,
         kind: args.kind,
         promptPreview: this.promptPreview(args.prompt),
+        prompt: args.prompt,
         framework: args.framework,
         imageAttached: !!this.normalizeV0Attachments(args.attachments)?.length,
         status: 'started',

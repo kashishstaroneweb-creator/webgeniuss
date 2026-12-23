@@ -76,6 +76,7 @@ interface GenerationUsage {
   websiteName?: string;
   kind: 'generate' | 'edit';
   promptPreview?: string;
+  prompt?: string;
   framework?: string;
   imageAttached: boolean;
   status: 'started' | 'success' | 'failed';
@@ -85,6 +86,12 @@ interface GenerationUsage {
   durationMs?: number;
   errorMessage?: string;
   startedAt?: string;
+}
+
+interface GenerationDetail {
+  generation: GenerationUsage;
+  user: AdminUser | null;
+  website: GeneratedWebsite | null;
 }
 
 interface CreditLedgerRow {
@@ -306,6 +313,9 @@ export default function AdminPanel() {
   const [templateEditPrompt, setTemplateEditPrompt] = useState('');
   const [draftWebsite, setDraftWebsite] = useState<GeneratedWebsite | null>(null);
   const [previewItem, setPreviewItem] = useState<GeneratedWebsite | WebsiteTemplate | null>(null);
+  const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
+  const [generationDetail, setGenerationDetail] = useState<GenerationDetail | null>(null);
+  const [detailLoadingId, setDetailLoadingId] = useState<string | null>(null);
   const [publishingFromWebsite, setPublishingFromWebsite] = useState<GeneratedWebsite | null>(null);
   const [templateMeta, setTemplateMeta] = useState({
     name: '',
@@ -506,8 +516,33 @@ export default function AdminPanel() {
     await loadAdminData();
   };
 
+  const handlePreviewGeneration = async (websiteId: string) => {
+    setPreviewLoadingId(websiteId);
+    try {
+      const response = await api.get(`/admin/websites/${websiteId}/preview`);
+      setPreviewItem(response.data);
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || 'Unable to load this website preview');
+    } finally {
+      setPreviewLoadingId(null);
+    }
+  };
+
+  const handleOpenGenerationDetail = async (item: GenerationUsage) => {
+    if (!item.id) return;
+    setDetailLoadingId(item.id);
+    try {
+      const response = await api.get(`/admin/generations/${item.id}`);
+      setGenerationDetail(response.data);
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || 'Unable to load generation details');
+    } finally {
+      setDetailLoadingId(null);
+    }
+  };
+
   return (
-    <div className="min-h-full p-4 sm:p-6 lg:p-8">
+    <div className="admin-panel min-h-full p-4 sm:p-6 lg:p-8">
       <header className="mb-6 flex flex-col gap-4 border-b border-border/60 pb-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <div className="mb-2 inline-flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-emerald-300">
@@ -769,17 +804,26 @@ export default function AdminPanel() {
                   <th className="px-5 py-3">Credits</th>
                   <th className="px-5 py-3">Duration</th>
                   <th className="px-5 py-3">Started</th>
+                  <th className="px-5 py-3">Action</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredGenerations.map((item) => (
-                  <tr key={item.id || `${item.userId}-${item.startedAt}`} className="border-b border-border/40">
+                  <tr
+                    key={item.id || `${item.userId}-${item.startedAt}`}
+                    className="cursor-pointer border-b border-border/40 transition hover:bg-emerald-400/5"
+                    onClick={() => handleOpenGenerationDetail(item)}
+                    title="Open full generation details"
+                  >
                     <td className="px-5 py-3"><StatusBadge status={item.status} /></td>
                     <td className="max-w-[360px] px-5 py-3">
                       <p className="truncate text-foreground">{item.promptPreview || '-'}</p>
                       {item.errorMessage ? <p className="mt-1 truncate text-xs text-red-300">{item.errorMessage}</p> : null}
                     </td>
-                    <td className="px-5 py-3 font-medium text-foreground">{usersById.get(item.userId)?.name || 'Unavailable user'}</td>
+                    <td className="px-5 py-3">
+                      <p className="font-medium text-foreground">{usersById.get(item.userId)?.name || 'Unavailable user'}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">{usersById.get(item.userId)?.email || 'Email unavailable'}</p>
+                    </td>
                     <td className="px-5 py-3 text-foreground">{item.websiteName || (item.websiteId ? 'Unavailable project' : 'Not created')}</td>
                     <td className="px-5 py-3 text-muted-foreground">{item.kind}</td>
                     <td className="px-5 py-3 text-muted-foreground">{item.framework || '-'}</td>
@@ -789,6 +833,25 @@ export default function AdminPanel() {
                     <td className="px-5 py-3 text-muted-foreground">{item.actualCostCredits ?? item.estimatedCostCredits}</td>
                     <td className="px-5 py-3 text-muted-foreground">{formatDuration(item.durationMs)}</td>
                     <td className="px-5 py-3 text-muted-foreground">{formatDate(item.startedAt)}</td>
+                    <td className="px-5 py-3">
+                      {item.websiteId && item.status === 'success' ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="gap-2"
+                          disabled={previewLoadingId === item.websiteId}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            handlePreviewGeneration(item.websiteId!);
+                          }}
+                        >
+                          <Eye className="h-4 w-4" />
+                          {previewLoadingId === item.websiteId ? 'Loading...' : 'Preview'}
+                        </Button>
+                      ) : (
+                        <span className="text-muted-foreground">-</span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -1179,6 +1242,85 @@ export default function AdminPanel() {
           isModal={true}
           onClose={() => setPreviewItem(null)}
         />
+      ) : null}
+
+      {generationDetail ? (
+        <div className="fixed inset-0 z-50 bg-background/95 p-3 backdrop-blur-md sm:p-5">
+          <div className="mx-auto flex h-full max-w-[1800px] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
+            <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-3">
+              <div className="min-w-0">
+                <p className="truncate text-lg font-semibold text-foreground">
+                  {generationDetail.website?.websiteName || 'Generation details'}
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {generationDetail.user?.name || 'Unavailable user'} · {generationDetail.user?.email || 'Email unavailable'}
+                </p>
+              </div>
+              <Button variant="outline" onClick={() => setGenerationDetail(null)} className="gap-2">
+                <XCircle className="h-4 w-4" /> Close
+              </Button>
+            </div>
+
+            <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(320px,38%)_minmax(0,62%)]">
+              <aside className="min-h-0 overflow-y-auto border-b border-border p-5 lg:border-b-0 lg:border-r">
+                <div className="mb-5 flex flex-wrap gap-2">
+                  <StatusBadge status={generationDetail.generation.status} />
+                  <span className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">
+                    {generationDetail.generation.kind}
+                  </span>
+                  <span className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">
+                    {generationDetail.generation.framework || 'unknown framework'}
+                  </span>
+                </div>
+
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Full user prompt</p>
+                <div className="mt-2 whitespace-pre-wrap break-words rounded-xl border border-border bg-background/60 p-4 text-sm leading-6 text-foreground">
+                  {generationDetail.generation.prompt || 'No prompt was recorded for this generation.'}
+                </div>
+
+                {generationDetail.generation.errorMessage ? (
+                  <div className="mt-4 rounded-xl border border-red-400/20 bg-red-400/10 p-4 text-sm text-red-200">
+                    {generationDetail.generation.errorMessage}
+                  </div>
+                ) : null}
+
+                <dl className="mt-5 grid grid-cols-2 gap-3 text-sm">
+                  <div><dt className="text-muted-foreground">Credits</dt><dd className="text-foreground">{generationDetail.generation.actualCostCredits ?? generationDetail.generation.estimatedCostCredits}</dd></div>
+                  <div><dt className="text-muted-foreground">Duration</dt><dd className="text-foreground">{formatDuration(generationDetail.generation.durationMs)}</dd></div>
+                  <div className="col-span-2"><dt className="text-muted-foreground">Started</dt><dd className="text-foreground">{formatDate(generationDetail.generation.startedAt)}</dd></div>
+                  {generationDetail.generation.v0ChatId ? <div className="col-span-2"><dt className="text-muted-foreground">v0 Chat ID</dt><dd className="break-all font-mono text-xs text-foreground">{generationDetail.generation.v0ChatId}</dd></div> : null}
+                </dl>
+              </aside>
+
+              <main className="min-h-[420px] bg-background/40 p-3 lg:min-h-0">
+                {generationDetail.website ? (
+                  <WebsitePreview
+                    html={generationDetail.website.htmlCode}
+                    css={generationDetail.website.cssCode}
+                    js={generationDetail.website.jsCode}
+                    components={generationDetail.website.components}
+                    viteConfig={generationDetail.website.viteConfig}
+                    websiteName={generationDetail.website.websiteName}
+                    prompt={generationDetail.website.prompt}
+                    v0DemoUrl={generationDetail.website.v0DemoUrl}
+                    artifactUrl={generationDetail.website.reactArtifactUrl}
+                    isModal={false}
+                  />
+                ) : (
+                  <div className="flex h-full items-center justify-center text-center text-muted-foreground">
+                    No website preview is available for this log.
+                  </div>
+                )}
+              </main>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {detailLoadingId ? (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 backdrop-blur-sm">
+          <div className="rounded-xl border border-border bg-card px-6 py-4 text-sm text-foreground shadow-xl">Loading generation details...</div>
+        </div>
       ) : null}
 
       {loading && !dashboard ? (

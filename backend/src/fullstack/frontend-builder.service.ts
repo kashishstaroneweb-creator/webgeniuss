@@ -167,6 +167,7 @@ export default function App() {
   }, []);
 
   const active = route === '/' ? null : modules.find((item) => item.path === route);
+  const isAdminRoute = route === '/admin';
 
   async function submitAuth(event) {
     event.preventDefault();
@@ -221,22 +222,62 @@ export default function App() {
         <nav>
           <a className={!active ? 'active' : ''} href="#/">Overview</a>
           {modules.map((item) => <a key={item.key} className={active?.key === item.key ? 'active' : ''} href={'#' + item.path}>{item.label}</a>)}
+          {session.user?.role === 'admin' && <a className={isAdminRoute ? 'active' : ''} href="#/admin">Admin</a>}
         </nav>
       </aside>
       <main>
         <header>
           <div>
             <p className="eyebrow">Workspace</p>
-            <h1>{active ? active.label : 'Overview'}</h1>
+            <h1>{isAdminRoute ? 'Admin' : active ? active.label : 'Overview'}</h1>
           </div>
           <div className="userBox">
             <span>{session.user?.email}</span>
             <button onClick={logout}>Logout</button>
           </div>
         </header>
-        {active ? <ModulePage module={active} token={session.token} /> : <Overview token={session.token} />}
+        {isAdminRoute
+          ? session.user?.role === 'admin' ? <AdminPage token={session.token} currentUserId={session.user.id} /> : <p className="error">Administrator access required.</p>
+          : active ? <ModulePage module={active} token={session.token} /> : <Overview token={session.token} />}
       </main>
     </div>
+  );
+}
+
+function AdminPage({ token, currentUserId }) {
+  const [users, setUsers] = useState([]);
+  const [error, setError] = useState('');
+  async function load() {
+    try { setUsers(await request('/api/admin/users', {}, token)); setError(''); }
+    catch (err) { setError(err.message); }
+  }
+  useEffect(() => { load(); }, [token]);
+  async function setRole(user, role) {
+    try {
+      await request('/api/admin/users/' + user.id + '/role', { method: 'PATCH', body: JSON.stringify({ role }) }, token);
+      await load();
+    } catch (err) { setError(err.message); }
+  }
+  async function remove(user) {
+    if (!confirm('Delete ' + user.email + '?')) return;
+    try { await request('/api/admin/users/' + user.id, { method: 'DELETE' }, token); await load(); }
+    catch (err) { setError(err.message); }
+  }
+  return (
+    <section className="panel">
+      <h2>User management</h2>
+      <p className="muted">The first registered account is the owner/admin. Manage access for later accounts here.</p>
+      {error && <p className="error">{error}</p>}
+      <div className="recordList">{users.map((user) => (
+        <article key={user.id}>
+          <div><strong>{user.name || user.email}</strong><small>{user.email} · {user.role}</small></div>
+          <div className="rowActions">
+            <button disabled={user.id === currentUserId} onClick={() => setRole(user, user.role === 'admin' ? 'user' : 'admin')}>{user.role === 'admin' ? 'Make user' : 'Make admin'}</button>
+            <button disabled={user.id === currentUserId} onClick={() => remove(user)}>Delete</button>
+          </div>
+        </article>
+      ))}</div>
+    </section>
   );
 }
 

@@ -264,8 +264,8 @@ describe('Production app generator', () => {
     expect(call[8]).toMatchObject({
       maxAttempts: 1,
       retryWithSync: false,
-      promptLengthWarningChars: 4000,
-      promptLengthHardLimitChars: 5000,
+      promptLengthWarningChars: 6500,
+      promptLengthHardLimitChars: 8000,
       label: 'fullstack-production-v0',
     });
     expect(call[8].systemPromptOverride.length).toBeLessThan(2_000);

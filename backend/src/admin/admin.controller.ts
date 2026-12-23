@@ -48,6 +48,16 @@ export class AdminController {
     return this.adminService.listGenerations();
   }
 
+  @Get('generations/:id')
+  async generationDetail(@Param('id') generationId: string) {
+    return this.adminService.getGenerationDetail(generationId);
+  }
+
+  @Get('websites/:id/preview')
+  async websitePreview(@Param('id') websiteId: string) {
+    return this.adminService.getWebsitePreview(websiteId);
+  }
+
   @Delete('users/:id')
   async deleteUser(@CurrentUser() user: any, @Param('id') userId: string) {
     return this.adminService.deleteUser(userId, this.userIdFromRequest(user));

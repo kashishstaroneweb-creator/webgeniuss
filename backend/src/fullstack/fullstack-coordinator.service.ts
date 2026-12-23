@@ -92,8 +92,10 @@ export class FullStackCoordinatorService {
               userPromptOverride: project.frontendPrompt,
               maxAttempts: 1,
               retryWithSync: false,
-              promptLengthWarningChars: 4000,
-              promptLengthHardLimitChars: 5000,
+              // The compact contract includes authentication, role management, pages, and business APIs.
+              // Keep a guard against runaway plans without rejecting normal production applications.
+              promptLengthWarningChars: 6500,
+              promptLengthHardLimitChars: 8000,
               label: 'fullstack-production-v0',
             }
           : { userPromptOverride: project.frontendPrompt },

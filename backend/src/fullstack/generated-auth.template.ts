@@ -15,7 +15,8 @@ module.exports = function createAuth(options = {}) {
   let hashing = 0;
   const attempts = new Map();
   const router = express.Router();
-  const publicUser = (user) => ({ id: user.id, email: user.email, name: user.name });
+  const adminRouter = express.Router();
+  const publicUser = (user) => ({ id: user.id, email: user.email, name: user.name, role: user.role || 'user' });
   const digest = (token) => crypto.createHash('sha256').update(token).digest('hex');
   const fail = (status, message) => Object.assign(new Error(message), { status });
   const endpoint = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch((error) => {
@@ -32,6 +33,12 @@ module.exports = function createAuth(options = {}) {
         store = { users: [], sessions: [] };
       }
       if (!Array.isArray(store.users) || !Array.isArray(store.sessions)) throw new Error('Invalid auth store');
+      // Upgrade apps created before roles existed. Their earliest account becomes the owner/admin.
+      if (store.users.length && !store.users.some((user) => user.role === 'admin')) {
+        store.users.forEach((user, index) => { user.role = index === 0 ? 'admin' : 'user'; });
+      } else {
+        store.users.forEach((user) => { if (user.role !== 'admin') user.role = 'user'; });
+      }
       const value = operation(store);
       if (save) {
         const temporary = storePath + '.tmp';
@@ -90,7 +97,7 @@ module.exports = function createAuth(options = {}) {
     const passwordHash = (await hashPassword(password, salt)).toString('hex');
     const result = await withStore((store) => {
       if (store.users.some((user) => user.email === email)) throw fail(409, 'An account with this email already exists');
-      const user = { id: crypto.randomUUID(), email, name: name.trim(), salt, passwordHash };
+      const user = { id: crypto.randomUUID(), email, name: name.trim(), role: store.users.length === 0 ? 'admin' : 'user', salt, passwordHash };
       store.users.push(user);
       return issueSession(store, user);
     }, true);
@@ -123,6 +130,10 @@ module.exports = function createAuth(options = {}) {
     res.set('Cache-Control', 'no-store');
     next();
   });
+  const requireAdmin = (req, res, next) => {
+    if (req.user?.role !== 'admin') return res.status(403).json({ message: 'Administrator access required' });
+    next();
+  };
   router.get('/me', requireAuth, (req, res) => res.json({ user: req.user }));
   router.post('/logout', requireAuth, endpoint(async (req, res) => {
     await withStore((store) => {
@@ -130,7 +141,39 @@ module.exports = function createAuth(options = {}) {
     }, true);
     res.json({ ok: true });
   }));
-  return { router, requireAuth };
+
+  adminRouter.get('/users', endpoint(async (_req, res) => {
+    const users = await withStore((store) => store.users.map(publicUser));
+    res.json(users);
+  }));
+  adminRouter.patch('/users/:id/role', endpoint(async (req, res) => {
+    const role = req.body?.role;
+    if (role !== 'admin' && role !== 'user') throw fail(400, 'Role must be admin or user');
+    const user = await withStore((store) => {
+      const target = store.users.find((item) => item.id === req.params.id);
+      if (!target) throw fail(404, 'User not found');
+      if (target.role === 'admin' && role !== 'admin' && store.users.filter((item) => item.role === 'admin').length === 1) {
+        throw fail(400, 'The last administrator cannot be demoted');
+      }
+      target.role = role;
+      return publicUser(target);
+    }, true);
+    res.json(user);
+  }));
+  adminRouter.delete('/users/:id', endpoint(async (req, res) => {
+    if (req.user.id === req.params.id) throw fail(400, 'You cannot delete your own account');
+    await withStore((store) => {
+      const target = store.users.find((item) => item.id === req.params.id);
+      if (!target) throw fail(404, 'User not found');
+      if (target.role === 'admin' && store.users.filter((item) => item.role === 'admin').length === 1) {
+        throw fail(400, 'The last administrator cannot be deleted');
+      }
+      store.users = store.users.filter((item) => item.id !== target.id);
+      store.sessions = store.sessions.filter((session) => session.userId !== target.id);
+    }, true);
+    res.json({ ok: true });
+  }));
+  return { router, adminRouter, requireAuth, requireAdmin };
 };
 `;
 
@@ -148,6 +191,7 @@ app.use(express.json({ limit: '100kb' }));
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
 const auth = createAuth();
 app.use('/api/auth', auth.router);
+app.use('/api/admin', auth.requireAuth, auth.requireAdmin, auth.adminRouter);
 // Authentication runs before every generated application route.
 app.use('/api', auth.requireAuth);
 if (typeof registerRoutes !== 'function') throw new Error('routes.js must export registerRoutes(app)');

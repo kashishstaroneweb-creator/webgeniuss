@@ -290,6 +290,41 @@ export class AdminService implements OnModuleInit {
     return rows.map((item) => ({ ...item, id: this.objectIdString(item), websiteName: names.get(item.websiteId) || null }));
   }
 
+  async getGenerationDetail(generationId: string) {
+    if (!ObjectId.isValid(generationId)) throw new BadRequestException('Invalid generation ID');
+    const generation = await this.generationUsageRepository.findOne({
+      where: { _id: new ObjectId(generationId) } as any,
+    });
+    if (!generation) throw new NotFoundException('Generation log not found');
+
+    const [user, website] = await Promise.all([
+      ObjectId.isValid(generation.userId)
+        ? this.userRepository.findOne({ where: { _id: new ObjectId(generation.userId) } as any })
+        : Promise.resolve(null),
+      generation.websiteId && ObjectId.isValid(generation.websiteId)
+        ? this.websiteRepository.findOne({ where: { _id: new ObjectId(generation.websiteId) } as any })
+        : Promise.resolve(null),
+    ]);
+
+    const fullPrompt = generation.prompt ||
+      (generation.kind === 'generate' ? website?.prompt : undefined) ||
+      generation.promptPreview ||
+      '';
+
+    return {
+      generation: { ...generation, id: this.objectIdString(generation), prompt: fullPrompt },
+      user: user ? this.sanitizeUser(user, await this.roleNameFor(user.roleId)) : null,
+      website: website ? { ...website, id: this.objectIdString(website) } : null,
+    };
+  }
+
+  async getWebsitePreview(websiteId: string) {
+    if (!ObjectId.isValid(websiteId)) throw new BadRequestException('Invalid website ID');
+    const website = await this.websiteRepository.findOne({ where: { _id: new ObjectId(websiteId) } as any });
+    if (!website) throw new NotFoundException('Website not found');
+    return { ...website, id: this.objectIdString(website) };
+  }
+
   async listLedger(userId?: string) {
     const where = userId ? ({ userId } as any) : undefined;
     const rows = await this.creditLedgerRepository.find({ where, order: { createdAt: 'DESC' } as any });

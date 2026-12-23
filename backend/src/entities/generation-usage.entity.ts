@@ -21,6 +21,9 @@ export class GenerationUsage {
   @Column({ nullable: true })
   promptPreview?: string;
 
+  @Column({ type: 'text', nullable: true })
+  prompt?: string;
+
   @Column({ nullable: true })
   framework?: 'next' | 'react' | 'html';
 
