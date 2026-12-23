@@ -10,22 +10,19 @@ import {
   LayoutTemplate,
   RefreshCw,
   Search,
-  Send,
   ShieldCheck,
-  Sparkles,
   Timer,
   UserCog,
   Users,
-  Wand2,
   XCircle,
 } from 'lucide-react';
 import api from '@/lib/api';
+import Dashboard from './Dashboard';
 import { toast } from 'sonner';
 import Button from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { cn } from '@/lib/utils';
 import WebsitePreview from '@/components/WebsitePreview';
-import { GeneratingLoader } from '@/components/GeneratingLoader';
 
 type AdminTab = 'overview' | 'users' | 'generations' | 'ledger' | 'templates';
 
@@ -305,13 +302,6 @@ export default function AdminPanel() {
   const [savingUserAction, setSavingUserAction] = useState(false);
   const [deletingUser, setDeletingUser] = useState<AdminUser | null>(null);
   const [creditReason, setCreditReason] = useState('Manual admin credit adjustment');
-  const [templatePrompt, setTemplatePrompt] = useState('');
-  const [templateWebsiteName, setTemplateWebsiteName] = useState('');
-  const [templateFramework, setTemplateFramework] = useState<WebsiteFramework>('react');
-  const [generatingTemplateDraft, setGeneratingTemplateDraft] = useState(false);
-  const [editingTemplateDraft, setEditingTemplateDraft] = useState(false);
-  const [templateEditPrompt, setTemplateEditPrompt] = useState('');
-  const [draftWebsite, setDraftWebsite] = useState<GeneratedWebsite | null>(null);
   const [previewItem, setPreviewItem] = useState<GeneratedWebsite | WebsiteTemplate | null>(null);
   const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
   const [generationDetail, setGenerationDetail] = useState<GenerationDetail | null>(null);
@@ -449,44 +439,6 @@ export default function AdminPanel() {
     });
   };
 
-  const handleGenerateTemplateDraft = async () => {
-    const prompt = templatePrompt.trim();
-    if (!prompt) return;
-    setGeneratingTemplateDraft(true);
-    setDraftWebsite(null);
-    try {
-      const res = await api.post('/website/generate', {
-        prompt,
-        displayPrompt: prompt,
-        websiteName: templateWebsiteName || `Template Draft ${Date.now()}`,
-        framework: templateFramework,
-      });
-      setDraftWebsite(res.data);
-      setTemplateEditPrompt('');
-      await loadAdminData();
-    } finally {
-      setGeneratingTemplateDraft(false);
-    }
-  };
-
-  const handleEditTemplateDraft = async () => {
-    const editPrompt = templateEditPrompt.trim();
-    if (!draftWebsite?.id || !editPrompt) return;
-    setEditingTemplateDraft(true);
-    try {
-      const res = await api.post(`/website/${draftWebsite.id}/edit`, {
-        editPrompt,
-        displayEditPrompt: editPrompt,
-        framework: draftWebsite.framework || templateFramework,
-      });
-      setDraftWebsite(res.data);
-      setTemplateEditPrompt('');
-      await loadAdminData();
-    } finally {
-      setEditingTemplateDraft(false);
-    }
-  };
-
   const handlePublishTemplate = async () => {
     if (!publishingFromWebsite?.id || !templateMeta.name.trim()) return;
     await api.post(`/admin/templates/from-website/${publishingFromWebsite.id}`, {
@@ -495,14 +447,13 @@ export default function AdminPanel() {
       category: templateMeta.category.trim(),
       tags: templateMeta.tags.split(',').map((tag) => tag.trim()).filter(Boolean),
       thumbnailUrl: templateMeta.thumbnailUrl.trim(),
-      basePrompt: publishingFromWebsite.prompt || templatePrompt,
+      basePrompt: publishingFromWebsite.prompt || '',
       status: 'published',
       isFeatured: templateMeta.isFeatured,
       isPremium: templateMeta.isPremium,
       sortOrder: Number(templateMeta.sortOrder || 0),
     });
     setPublishingFromWebsite(null);
-    setDraftWebsite(null);
     await loadAdminData();
   };
 
@@ -899,146 +850,8 @@ export default function AdminPanel() {
 
       {activeTab === 'templates' ? (
         <div className="space-y-5">
-          <div className="grid gap-5 xl:grid-cols-[420px_minmax(0,1fr)]">
-            <Card className="rounded-2xl">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Sparkles className="h-4 w-4 text-emerald-300" />
-                  Template Workspace
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Draft Name</label>
-                  <input
-                    value={templateWebsiteName}
-                    onChange={(event) => setTemplateWebsiteName(event.target.value)}
-                    placeholder="Template website name"
-                    className="admin-readable-field w-full rounded-xl border border-border px-3 py-2 text-sm outline-none focus:border-emerald-400/50"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Generation Prompt</label>
-                  <textarea
-                    value={templatePrompt}
-                    onChange={(event) => setTemplatePrompt(event.target.value)}
-                    rows={7}
-                    placeholder="Describe the reusable template you want to generate..."
-                    className="admin-readable-field w-full resize-none rounded-xl border border-border px-3 py-2 text-sm outline-none focus:border-emerald-400/50"
-                  />
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex rounded-xl border border-border/70 bg-background/50 p-0.5">
-                    {(['next', 'react', 'html'] as WebsiteFramework[]).map((item) => (
-                      <button
-                        key={item}
-                        type="button"
-                        onClick={() => setTemplateFramework(item)}
-                        disabled={generatingTemplateDraft || editingTemplateDraft}
-                        className={cn(
-                          'rounded-lg px-3 py-1.5 text-xs font-medium capitalize transition disabled:opacity-50',
-                          templateFramework === item ? 'bg-emerald-500 text-white' : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
-                        )}
-                      >
-                        {item}
-                      </button>
-                    ))}
-                  </div>
-                  <Button onClick={handleGenerateTemplateDraft} disabled={generatingTemplateDraft || editingTemplateDraft || !templatePrompt.trim()} className="gap-2">
-                    <Send className="h-4 w-4" />
-                    {generatingTemplateDraft ? 'Generating...' : draftWebsite ? 'Regenerate' : 'Generate'}
-                  </Button>
-                </div>
-
-                {draftWebsite ? (
-                  <div className="space-y-3 border-t border-border/60 pt-4">
-                    <div className="rounded-xl border border-emerald-400/20 bg-emerald-400/10 p-3">
-                      <p className="text-sm font-medium text-foreground">{draftWebsite.websiteName}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">Saved as a normal generated website. Refine it here, then publish a snapshot as a template.</p>
-                    </div>
-
-                    <div className="space-y-2">
-                      <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Edit Prompt</label>
-                      <textarea
-                        value={templateEditPrompt}
-                        onChange={(event) => setTemplateEditPrompt(event.target.value)}
-                        rows={4}
-                        placeholder="Refine this draft before publishing..."
-                        className="admin-readable-field w-full resize-none rounded-xl border border-border px-3 py-2 text-sm outline-none focus:border-emerald-400/50"
-                      />
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      <Button onClick={handleEditTemplateDraft} disabled={editingTemplateDraft || generatingTemplateDraft || !templateEditPrompt.trim()} variant="outline" className="gap-2">
-                        <Wand2 className="h-4 w-4" />
-                        {editingTemplateDraft ? 'Applying...' : 'Apply Edit'}
-                      </Button>
-                      <Button onClick={() => openPublishModal(draftWebsite)} disabled={editingTemplateDraft || generatingTemplateDraft} className="gap-2">
-                        <LayoutTemplate className="h-4 w-4" />
-                        Publish as Template
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
-              </CardContent>
-            </Card>
-
-            <div className="flex min-h-[640px] flex-col overflow-hidden rounded-2xl border border-border/60 bg-background/40">
-              <div className="flex min-h-14 items-center justify-between gap-3 border-b border-border/60 px-4 py-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-foreground">{draftWebsite?.websiteName || 'Template Draft Preview'}</p>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {generatingTemplateDraft
-                      ? 'Generating and saving draft website...'
-                      : editingTemplateDraft
-                        ? 'Applying edit and saving updated draft...'
-                        : draftWebsite
-                          ? 'Live preview of the saved draft website'
-                          : 'Generate a draft to open the same preview flow users see'}
-                  </p>
-                </div>
-                {draftWebsite ? (
-                  <Button size="sm" variant="outline" onClick={() => setPreviewItem(draftWebsite)} className="gap-2">
-                    <Eye className="h-4 w-4" />
-                    Fullscreen
-                  </Button>
-                ) : null}
-              </div>
-              <div className="min-h-0 flex-1 bg-white">
-                {generatingTemplateDraft || editingTemplateDraft ? (
-                  <GeneratingLoader
-                    variant={editingTemplateDraft ? 'building' : 'generating'}
-                    title={editingTemplateDraft ? 'Updating draft...' : 'Generating draft...'}
-                    subtitle="The template draft will stay saved in website history"
-                  />
-                ) : draftWebsite ? (
-                  <WebsitePreview
-                    html={draftWebsite.htmlCode}
-                    css={draftWebsite.cssCode}
-                    js={draftWebsite.jsCode}
-                    components={draftWebsite.components}
-                    viteConfig={draftWebsite.viteConfig}
-                    websiteName={draftWebsite.websiteName}
-                    prompt={draftWebsite.prompt}
-                    v0DemoUrl={draftWebsite.v0DemoUrl}
-                    artifactUrl={draftWebsite.reactArtifactUrl}
-                    className="h-full rounded-none border-0"
-                  />
-                ) : (
-                  <div className="flex h-full min-h-[520px] items-center justify-center bg-background p-6 text-center">
-                    <div className="max-w-sm">
-                      <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-emerald-400/25 bg-emerald-400/10 text-emerald-300">
-                        <LayoutTemplate className="h-5 w-5" />
-                      </div>
-                      <h3 className="text-base font-semibold text-foreground">No draft generated yet</h3>
-                      <p className="mt-2 text-sm text-muted-foreground">Create a reusable website draft, refine it with edit prompts, then publish the saved version to the user template library.</p>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
+          <div className="h-[max(760px,85vh)] overflow-hidden rounded-2xl border border-border/60 bg-background">
+            <Dashboard onPublishTemplate={openPublishModal} />
           </div>
 
           <Card className="rounded-2xl">

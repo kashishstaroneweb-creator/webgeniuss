@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
 import { useSidebarStore } from '@/store/sidebarStore';
 import api from '@/lib/api';
+import { drainSseBlocks, generateWebsiteStream } from '@/lib/websiteGeneration';
 import Button from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Sparkles, Send, Eye, Code, Monitor, Download, Paperclip, Wand2, Mic, RotateCw, Smartphone, FileText, Image, X, MessageSquare, Layers3 } from 'lucide-react';
@@ -31,38 +32,6 @@ const STREAM_API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 const EDIT_SYNC_FALLBACK_TIMEOUT_MS =
   Number(import.meta.env.VITE_WEBSITE_EDIT_TIMEOUT_MS) || 900_000;
 
-function drainSseBlocks(buffer: string): { rest: string; events: { event?: string; data: string }[] } {
-  const events: { event?: string; data: string }[] = [];
-  const parts = buffer.split('\n\n');
-  const rest = parts.pop() ?? '';
-  for (const block of parts) {
-    let ev: string | undefined;
-    const dataLines: string[] = [];
-    for (const line of block.split('\n')) {
-      if (line.startsWith('event:')) ev = line.slice(6).trim();
-      else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
-    }
-    if (dataLines.length) events.push({ event: ev, data: dataLines.join('\n') });
-  }
-  return { rest, events };
-}
-
-function formatGenerationErrorMessage(rawMessage: string): string {
-  const raw = (rawMessage || '').trim();
-  if (!raw) return 'Failed to generate website';
-
-  try {
-    const parsed = JSON.parse(raw) as { error?: { type?: string; message?: string }; message?: string };
-    const providerType = parsed.error?.type || '';
-    const providerMessage = parsed.error?.message || parsed.message || raw;
-    if (/forbidden_error/i.test(providerType)) {
-      return `v0 refused this generation request (403 Forbidden${providerMessage ? `: ${providerMessage}` : ''}). Check the backend V0_API_KEY, v0 Platform API access, account plan/credits, and any V0_PLATFORM_MODEL_ID setting.`;
-    }
-    return providerMessage;
-  } catch {
-    return raw;
-  }
-}
 
 interface Component {
   name: string;
@@ -133,14 +102,18 @@ interface GeneratedWebsite {
 }
 
 
-const Dashboard = () => {
+interface DashboardProps {
+  onPublishTemplate?: (website: GeneratedWebsite) => void;
+}
+
+const Dashboard = ({ onPublishTemplate }: DashboardProps = {}) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const websiteIdFromUrl = searchParams.get('website');
   const prevWebsiteIdFromUrlRef = useRef<string | null>(null);
   const generatedWebsiteRef = useRef<GeneratedWebsite | null>(null);
   const { user, updateUser } = useAuthStore();
   const { setCollapsed } = useSidebarStore();
-  const draftKey = `webgenius:project-draft:${user?.id || 'anonymous'}`;
+  const draftKey = `webgenius:${onPublishTemplate ? 'template-draft' : 'project-draft'}:${user?.id || 'anonymous'}`;
   const readDraft = () => {
     try {
       const draft = JSON.parse(localStorage.getItem(draftKey) || '{}');
@@ -213,7 +186,11 @@ const Dashboard = () => {
 
   const syncWebsiteIdToUrl = (id: string) => {
     if (!id?.trim()) return;
-    setSearchParams({ website: id }, { replace: true });
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set('website', id);
+      return next;
+    }, { replace: true });
   };
 
   const showSplitView = isGenerating || loadingHistoryWebsite || generatedWebsite !== null;
@@ -655,84 +632,15 @@ const Dashboard = () => {
         return;
       }
 
-      const streamRes = await fetch(`${STREAM_API_BASE}/website/generate-stream`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          prompt: promptForRequest,
-          displayPrompt: finalPrompt,
-          websiteName: websiteNameFinal,
-          framework,
-          attachments: imageAttachments,
-          templateId: selectedTemplate?.id,
-          ...(currentUserId && { userId: currentUserId }),
-        }),
+      const saved = await generateWebsiteStream<GeneratedWebsite>({
+        prompt: promptForRequest,
+        displayPrompt: finalPrompt,
+        websiteName: websiteNameFinal,
+        framework,
+        attachments: imageAttachments,
+        templateId: selectedTemplate?.id,
+        ...(currentUserId && { userId: currentUserId }),
       });
-
-      if (!streamRes.ok) {
-        const errBody = await streamRes.json().catch(() => ({} as { message?: string; providerError?: string }));
-        const err = new Error(
-          formatGenerationErrorMessage(errBody.message || `Generation failed (${streamRes.status})`)
-        );
-        (err as any).status = streamRes.status;
-        (err as any).errorData = errBody;
-        throw err;
-      }
-
-      const reader = streamRes.body?.getReader();
-      if (!reader) {
-        throw new Error('No response body from generate-stream');
-      }
-
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let saved: GeneratedWebsite | null = null;
-      let streamError: string | null = null;
-      let finalizeHint: string | null = null;
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (value) buffer += decoder.decode(value, { stream: true });
-        const { rest, events } = drainSseBlocks(buffer);
-        buffer = rest;
-        for (const e of events) {
-          if (e.event === 'website-saved') {
-            try {
-              saved = JSON.parse(e.data) as GeneratedWebsite;
-            } catch {
-              streamError = 'Invalid website-saved payload';
-            }
-          } else if (e.event === 'website-error') {
-            try {
-              const j = JSON.parse(e.data) as { message?: string };
-              streamError = formatGenerationErrorMessage(j.message || 'website-error');
-            } catch {
-              streamError = 'website-error';
-            }
-          } else if (e.event === 'finalize-required') {
-            try {
-              const j = JSON.parse(e.data) as { message?: string };
-              finalizeHint = j.message || null;
-            } catch {
-              finalizeHint = 'finalize-required';
-            }
-          }
-        }
-        if (done) break;
-      }
-
-      if (streamError) {
-        throw new Error(streamError);
-      }
-      if (!saved) {
-        throw new Error(
-          finalizeHint ||
-            'Stream ended without a saved website. If the v0 UI showed a chat id, call POST /website/finalize-v0-chat with that id.',
-        );
-      }
 
       console.log('Website generated successfully!', saved);
       
@@ -984,7 +892,24 @@ const Dashboard = () => {
   };
 
   return (
-    <div className="flex-1 h-full flex flex-col relative">
+    <div className="flex-1 min-h-0 h-full flex flex-col relative">
+      {onPublishTemplate && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/60 px-4 py-3">
+          <p className="text-sm font-medium">Template Workspace</p>
+          <div className="flex gap-2">
+            {generatedWebsite && <Button variant="outline" disabled={loading || editLoading || loadingHistoryWebsite || rebuildLoading} onClick={() => {
+              setSearchParams((current) => {
+                const next = new URLSearchParams(current);
+                next.delete('website');
+                return next;
+              }, { replace: true });
+            }}>New Template</Button>}
+            <Button disabled={!generatedWebsite || loading || editLoading || loadingHistoryWebsite || rebuildLoading} onClick={() => {
+              if (generatedWebsite) onPublishTemplate(generatedWebsite);
+            }}>Publish as Template</Button>
+          </div>
+        </div>
+      )}
       {generationError && <div role="alert" className="m-4 rounded-xl border border-red-400/40 bg-card p-4">
         <p className="font-medium">Generation needs attention</p>
         <p className="mt-1 text-sm text-muted-foreground">{generationError}</p>
@@ -1068,7 +993,7 @@ const Dashboard = () => {
         </div>
       ) : (
         // Split view after generation starts – left: same input + processing status (v0-style)
-        <div className="flex-1 flex flex-col lg:flex-row gap-6 p-4 sm:p-6 lg:p-8 overflow-hidden h-full">
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-6 p-4 sm:p-6 lg:p-8 overflow-hidden h-full">
           {/* Left Side – Input stays visible + 3-line processing status */}
           <div className="w-full lg:w-2/5 min-w-0 flex flex-col space-y-6 overflow-y-auto lg:pr-4 h-full">
             <div>
