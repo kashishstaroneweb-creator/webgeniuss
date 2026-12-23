@@ -257,7 +257,7 @@ const adminTabCopy: Record<AdminTab, { title: string; description: string }> = {
     description: 'Review accounts, internal credit balances, roles, and account status.',
   },
   generations: {
-    title: 'Generation Logsss',
+    title: 'Generation Logs',
     description: 'Inspect generation and edit runs, costs, status, timing, and v0 chat references.',
   },
   ledger: {
